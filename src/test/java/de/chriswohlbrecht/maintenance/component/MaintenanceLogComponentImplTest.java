@@ -37,6 +37,8 @@ import org.instancio.junit.InstancioExtension;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -240,7 +242,7 @@ class MaintenanceLogComponentImplTest {
                 .newTasks(List.of())
                 .mileageAtPerformed(12000)
                 .performedTaskIds(Set.of());
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceLogRepository.save(any(MaintenanceLog.class))).thenAnswer(invocation -> {
             MaintenanceLog toSave = invocation.getArgument(0);
             toSave.setId(20L);
@@ -258,6 +260,50 @@ class MaintenanceLogComponentImplTest {
         verify(maintenanceLogTaskRepository, never()).deleteAllByLog_Id(any());
     }
 
+    @ParameterizedTest
+    @CsvSource({
+            "9000, 9000",
+            "8000, 8000",
+            "6500, 8000"
+    })
+    void createMaintenanceLog_raisesVehicleMileageButNeverLowersIt(int logMileage, int expectedVehicleMileage) {
+        Vehicle vehicle = Instancio.create(Vehicle.class);
+        vehicle.setCurrentMileage(8000);
+        MaintenanceLogRequest request = requestWithoutExtras()
+                .newTasks(List.of())
+                .mileageAtPerformed(logMileage)
+                .performedTaskIds(Set.of());
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(maintenanceLogRepository.save(any(MaintenanceLog.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        maintenanceLogComponent.createMaintenanceLog(vehicle.getId(), request);
+
+        assertThat(vehicle.getCurrentMileage()).isEqualTo(expectedVehicleMileage);
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+            "9500, 9500",
+            "7900, 8000"
+    })
+    void updateMaintenanceLog_raisesVehicleMileageButNeverLowersIt(int logMileage, int expectedVehicleMileage) {
+        Vehicle vehicle = Instancio.create(Vehicle.class);
+        vehicle.setCurrentMileage(8000);
+        MaintenanceLog existing = eurLog();
+        existing.setVehicle(vehicle);
+        MaintenanceLogRequest request = requestWithoutExtras()
+                .newTasks(List.of())
+                .mileageAtPerformed(logMileage)
+                .performedTaskIds(Set.of());
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(maintenanceLogRepository.findByIdAndVehicle_Id(existing.getId(), vehicle.getId())).thenReturn(Optional.of(existing));
+        when(maintenanceLogRepository.save(existing)).thenReturn(existing);
+
+        maintenanceLogComponent.updateMaintenanceLog(vehicle.getId(), existing.getId(), request);
+
+        assertThat(vehicle.getCurrentMileage()).isEqualTo(expectedVehicleMileage);
+    }
+
     @Test
     void createMaintenanceLog_withNewTasks_createsThemOneTimeOrRecurringAndLinksThem() {
         Vehicle vehicle = Instancio.create(Vehicle.class);
@@ -266,7 +312,7 @@ class MaintenanceLogComponentImplTest {
                         new NewMaintenanceTaskRequest("Bremsleitung getauscht").description("Stahlflex vorne"),
                         new NewMaintenanceTaskRequest("Kette reinigen").intervalKm(1000),
                         new NewMaintenanceTaskRequest("Luftfilter").intervalMonths(12)));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         List<MaintenanceTask> savedTasks = new ArrayList<>();
         when(maintenanceTaskRepository.save(any(MaintenanceTask.class))).thenAnswer(invocation -> {
             MaintenanceTask toSave = invocation.getArgument(0);
@@ -302,7 +348,7 @@ class MaintenanceLogComponentImplTest {
         MaintenanceLogRequest request = new MaintenanceLogRequest(LocalDate.of(2026, 3, 1), 8600)
                 .performedTaskIds(Set.of(999L))
                 .newTasks(List.of(new NewMaintenanceTaskRequest("Spiegel ersetzt")));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceTaskRepository.findByIdAndVehicle_Id(999L, vehicle.getId())).thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> maintenanceLogComponent.createMaintenanceLog(vehicle.getId(), request))
@@ -319,7 +365,7 @@ class MaintenanceLogComponentImplTest {
         existing.setVehicle(vehicle);
         MaintenanceLogRequest request = new MaintenanceLogRequest(LocalDate.of(2026, 3, 1), 8600)
                 .newTasks(List.of(new NewMaintenanceTaskRequest("Spiegel ersetzt")));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceLogRepository.findByIdAndVehicle_Id(20L, vehicle.getId())).thenReturn(Optional.of(existing));
         when(maintenanceLogRepository.save(existing)).thenReturn(existing);
         when(maintenanceTaskRepository.save(any(MaintenanceTask.class))).thenAnswer(invocation -> {
@@ -344,7 +390,7 @@ class MaintenanceLogComponentImplTest {
                 .newTasks(List.of())
                 .mileageAtPerformed(12000)
                 .performedTaskIds(Set.of(task.getId()));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceTaskRepository.findByIdAndVehicle_Id(task.getId(), vehicle.getId())).thenReturn(Optional.of(task));
         when(maintenanceLogRepository.save(any(MaintenanceLog.class))).thenAnswer(invocation -> {
             MaintenanceLog toSave = invocation.getArgument(0);
@@ -367,7 +413,7 @@ class MaintenanceLogComponentImplTest {
                 .newTasks(List.of())
                 .mileageAtPerformed(12000)
                 .performedTaskIds(Set.of(999L));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceTaskRepository.findByIdAndVehicle_Id(999L, vehicle.getId())).thenReturn(Optional.empty());
 
         assertThat(org.junit.jupiter.api.Assertions.assertThrows(
@@ -382,7 +428,7 @@ class MaintenanceLogComponentImplTest {
     void createMaintenanceLog_vehicleNotFound_returnsEmptyAndDoesNotSave() {
         MaintenanceLogRequest request = requestWithoutExtras()
                 .newTasks(List.of()).mileageAtPerformed(12000);
-        when(vehicleRepository.findByIdAndUser_Id(99L, USER_ID)).thenReturn(Optional.empty());
+        when(vehicleRepository.findLockedByIdAndUser_Id(99L, USER_ID)).thenReturn(Optional.empty());
 
         Optional<LogCreation> result = maintenanceLogComponent.createMaintenanceLog(99L, request);
 
@@ -399,7 +445,7 @@ class MaintenanceLogComponentImplTest {
                 .newTasks(List.of())
                 .mileageAtPerformed(12000)
                 .performedTaskIds(Set.of());
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceLogRepository.findByIdAndVehicle_Id(existing.getId(), vehicle.getId())).thenReturn(Optional.of(existing));
         when(maintenanceLogRepository.save(existing)).thenReturn(existing);
         when(maintenanceLogTaskRepository.findAllByLog_Id(existing.getId())).thenReturn(List.of());
@@ -417,7 +463,7 @@ class MaintenanceLogComponentImplTest {
         Vehicle vehicle = Instancio.create(Vehicle.class);
         MaintenanceLogRequest request = requestWithoutExtras()
                 .newTasks(List.of()).mileageAtPerformed(12000);
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceLogRepository.findByIdAndVehicle_Id(99L, vehicle.getId())).thenReturn(Optional.empty());
 
         Optional<MaintenanceLogResponse> result = maintenanceLogComponent.updateMaintenanceLog(vehicle.getId(), 99L, request);
@@ -435,7 +481,7 @@ class MaintenanceLogComponentImplTest {
                 .newTasks(List.of())
                 .mileageAtPerformed(12000)
                 .performedTaskIds(Set.of(999L));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceLogRepository.findByIdAndVehicle_Id(existing.getId(), vehicle.getId())).thenReturn(Optional.of(existing));
         when(maintenanceTaskRepository.findByIdAndVehicle_Id(999L, vehicle.getId())).thenReturn(Optional.empty());
 
@@ -503,7 +549,7 @@ class MaintenanceLogComponentImplTest {
         MaintenanceTask removed = task(1L, true, 20L);
         MaintenanceTask kept = task(2L, true, 20L);
         MaintenanceLogRequest request = requestWithoutExtras().newTasks(List.of()).performedTaskIds(Set.of(2L));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceLogRepository.findByIdAndVehicle_Id(20L, vehicle.getId())).thenReturn(Optional.of(existing));
         when(maintenanceLogRepository.save(existing)).thenReturn(existing);
         when(maintenanceTaskRepository.findByIdAndVehicle_Id(2L, vehicle.getId())).thenReturn(Optional.of(kept));
@@ -522,7 +568,7 @@ class MaintenanceLogComponentImplTest {
         MaintenanceTask imported = task(1L, true, null);
         MaintenanceTask planned = task(2L, true, null);
         MaintenanceLogRequest request = requestWithoutExtras().newTasks(List.of()).performedTaskIds(Set.of(1L, 2L));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceTaskRepository.findByIdAndVehicle_Id(1L, vehicle.getId())).thenReturn(Optional.of(imported));
         when(maintenanceTaskRepository.findByIdAndVehicle_Id(2L, vehicle.getId())).thenReturn(Optional.of(planned));
         when(maintenanceLogRepository.save(any(MaintenanceLog.class))).thenAnswer(invocation -> {
@@ -668,7 +714,7 @@ class MaintenanceLogComponentImplTest {
                 .performedTaskIds(Set.of(task.getId()))
                 .laborCost(new BigDecimal("30"))
                 .materials(List.of(material("Oelfilter", "12.50", task.getId()), material("Dichtring", "7.25", null)));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceTaskRepository.findByIdAndVehicle_Id(task.getId(), vehicle.getId())).thenReturn(Optional.of(task));
         when(maintenanceLogRepository.save(any(MaintenanceLog.class))).thenAnswer(invocation -> {
             MaintenanceLog toSave = invocation.getArgument(0);
@@ -708,7 +754,7 @@ class MaintenanceLogComponentImplTest {
         existing.setVehicle(vehicle);
         MaintenanceLogRequest request = new MaintenanceLogRequest(LocalDate.of(2026, 3, 1), 8600)
                 .materials(List.of(material("Kettenspray", null, null)));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceLogRepository.findByIdAndVehicle_Id(20L, vehicle.getId())).thenReturn(Optional.of(existing));
         when(maintenanceLogRepository.save(existing)).thenReturn(existing);
 
@@ -728,7 +774,7 @@ class MaintenanceLogComponentImplTest {
         Vehicle vehicle = Instancio.create(Vehicle.class);
         MaintenanceLogRequest request = new MaintenanceLogRequest(LocalDate.of(2026, 3, 1), 8600)
                 .materials(List.of(material("Oelfilter", "12.50", 777L)));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
 
         assertThatThrownBy(() -> maintenanceLogComponent.createMaintenanceLog(vehicle.getId(), request))
                 .isInstanceOf(InvalidMaterialException.class);
@@ -741,7 +787,7 @@ class MaintenanceLogComponentImplTest {
         Vehicle vehicle = Instancio.create(Vehicle.class);
         MaintenanceLogRequest request = new MaintenanceLogRequest(LocalDate.of(2026, 3, 1), 8600)
                 .materials(List.of(material("   ", "12.50", null)));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
 
         assertThatThrownBy(() -> maintenanceLogComponent.createMaintenanceLog(vehicle.getId(), request))
                 .isInstanceOf(InvalidMaterialException.class);
@@ -754,7 +800,7 @@ class MaintenanceLogComponentImplTest {
         Vehicle vehicle = Instancio.create(Vehicle.class);
         MaintenanceLogRequest request = new MaintenanceLogRequest(LocalDate.of(2026, 3, 1), 8600)
                 .materials(List.of(material("  Oelfilter  ", null, null)));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceLogRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
         maintenanceLogComponent.createMaintenanceLog(vehicle.getId(), request);
@@ -768,7 +814,7 @@ class MaintenanceLogComponentImplTest {
         Vehicle vehicle = Instancio.create(Vehicle.class);
         MaintenanceLogRequest request = new MaintenanceLogRequest(LocalDate.of(2026, 3, 1), 8600)
                 .materials(List.of(material("Oelfilter", "12.505", null)));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
 
         assertThatThrownBy(() -> maintenanceLogComponent.createMaintenanceLog(vehicle.getId(), request))
                 .isInstanceOf(InvalidMaterialException.class);
@@ -778,7 +824,7 @@ class MaintenanceLogComponentImplTest {
     @Test
     void create_laborCostWithThreeDecimalsOrQuantityWithFour_throws() {
         Vehicle vehicle = Instancio.create(Vehicle.class);
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         MaintenanceLogRequest labor = new MaintenanceLogRequest(LocalDate.of(2026, 3, 1), 8600)
                 .laborCost(new BigDecimal("1.001"));
         MaintenanceLogRequest quantity = new MaintenanceLogRequest(LocalDate.of(2026, 3, 1), 8600)
@@ -796,7 +842,7 @@ class MaintenanceLogComponentImplTest {
         Vehicle vehicle = Instancio.create(Vehicle.class);
         MaintenanceLogRequest request = new MaintenanceLogRequest(LocalDate.of(2026, 3, 1), 8600)
                 .materials(List.of(material("Oel", "12.500", null).quantity(new BigDecimal("1.5000"))));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceLogRepository.save(any(MaintenanceLog.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         maintenanceLogComponent.createMaintenanceLog(vehicle.getId(), request);
@@ -917,7 +963,7 @@ class MaintenanceLogComponentImplTest {
         UUID entry = UUID.fromString("5b2c3f8e-1d4a-4c1e-9f00-000000000002");
         MaintenanceLogRequest request = new MaintenanceLogRequest(LocalDate.of(2026, 3, 1), 8600).clientEntryId(entry);
         when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
-        when(vehicleRepository.findByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
+        when(vehicleRepository.findLockedByIdAndUser_Id(vehicle.getId(), USER_ID)).thenReturn(Optional.of(vehicle));
         when(maintenanceLogRepository.findByVehicle_IdAndClientEntryId(vehicle.getId(), entry))
                 .thenReturn(Optional.empty());
         when(maintenanceLogRepository.save(any(MaintenanceLog.class))).thenAnswer(invocation -> {

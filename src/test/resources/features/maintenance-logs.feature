@@ -110,6 +110,54 @@ Feature: Maintenance log management
     When a DELETE request is sent to "/api/v1/vehicles/{bike}/maintenance-logs/999999"
     Then the response status code is 404
 
+  Scenario: A log with a higher mileage raises the vehicle's mileage
+    When a POST request is sent to "/api/v1/vehicles/{bike}/maintenance-logs" with body:
+      """
+      { "performedAt": "2026-01-15", "mileageAtPerformed": 9000 }
+      """
+    Then the response status code is 201
+    When a GET request is sent to "/api/v1/vehicles/{bike}"
+    Then the JSON response field "currentMileage" equals "9000"
+
+  Scenario: A log with a lower mileage leaves the vehicle's mileage as it is
+    When a POST request is sent to "/api/v1/vehicles/{bike}/maintenance-logs" with body:
+      """
+      { "performedAt": "2025-06-01", "mileageAtPerformed": 6500 }
+      """
+    Then the response status code is 201
+    When a GET request is sent to "/api/v1/vehicles/{bike}"
+    Then the JSON response field "currentMileage" equals "8000"
+
+  Scenario: Editing a log raises the vehicle's mileage, lowering the log again does not lower it
+    Given a maintenance log "edited" exists for vehicle "bike" with body:
+      """
+      { "performedAt": "2026-01-15", "mileageAtPerformed": 7900 }
+      """
+    When a PUT request is sent to "/api/v1/vehicles/{bike}/maintenance-logs/{edited}" with body:
+      """
+      { "performedAt": "2026-01-15", "mileageAtPerformed": 9500 }
+      """
+    Then the response status code is 200
+    When a GET request is sent to "/api/v1/vehicles/{bike}"
+    Then the JSON response field "currentMileage" equals "9500"
+    When a PUT request is sent to "/api/v1/vehicles/{bike}/maintenance-logs/{edited}" with body:
+      """
+      { "performedAt": "2026-01-15", "mileageAtPerformed": 7900 }
+      """
+    Then the response status code is 200
+    When a GET request is sent to "/api/v1/vehicles/{bike}"
+    Then the JSON response field "currentMileage" equals "9500"
+
+  Scenario: Deleting a log does not lower the vehicle's mileage
+    Given a maintenance log "highest" exists for vehicle "bike" with body:
+      """
+      { "performedAt": "2026-01-15", "mileageAtPerformed": 9200 }
+      """
+    When a DELETE request is sent to "/api/v1/vehicles/{bike}/maintenance-logs/{highest}"
+    Then the response status code is 204
+    When a GET request is sent to "/api/v1/vehicles/{bike}"
+    Then the JSON response field "currentMileage" equals "9200"
+
   Scenario: New work without an interval becomes a one-time task done by the log
     When a POST request is sent to "/api/v1/vehicles/{bike}/maintenance-logs" with body:
       """
