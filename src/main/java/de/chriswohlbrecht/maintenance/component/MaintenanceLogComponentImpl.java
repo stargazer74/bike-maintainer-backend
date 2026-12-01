@@ -128,7 +128,7 @@ public class MaintenanceLogComponentImpl implements IMaintenanceLogComponent {
     public Optional<MaintenanceLogResponse> createMaintenanceLog(Long vehicleId, MaintenanceLogRequest request,
                                                                  Currency currency, Set<Long> createdTaskIds) {
         accessComponent.requireWriteAccess();
-        return findOwnVehicle(vehicleId).map(vehicle -> {
+        return findOwnVehicleLocked(vehicleId).map(vehicle -> {
             List<MaintenanceTask> performedTasks = existingTasks(vehicleId, request);
             List<MaintenanceLogMaterial> materials = materialsOf(request, performedTasks);
 
@@ -143,6 +143,7 @@ public class MaintenanceLogComponentImpl implements IMaintenanceLogComponent {
                     .forEach(task -> task.setCreatedByLogId(savedLog.getId()));
             performedTasks.addAll(createNewTasks(vehicle, savedLog, request));
             linkTasks(savedLog, performedTasks);
+            raiseMileage(vehicle, savedLog);
             return toResponse(savedLog);
         });
     }
@@ -151,7 +152,7 @@ public class MaintenanceLogComponentImpl implements IMaintenanceLogComponent {
     @Transactional
     public Optional<MaintenanceLogResponse> updateMaintenanceLog(Long vehicleId, Long logId, MaintenanceLogRequest request) {
         accessComponent.requireWriteAccess();
-        return findOwnVehicle(vehicleId)
+        return findOwnVehicleLocked(vehicleId)
                 .flatMap(vehicle -> maintenanceLogRepository.findByIdAndVehicle_Id(logId, vehicleId))
                 .map(log -> {
                     List<MaintenanceTask> performedTasks = existingTasks(vehicleId, request);
@@ -172,6 +173,7 @@ public class MaintenanceLogComponentImpl implements IMaintenanceLogComponent {
                             .collect(Collectors.toSet());
                     previousTasks.removeIf(task -> performedIds.contains(task.getId()));
                     deleteUnusedFurtherWork(savedLog.getId(), previousTasks);
+                    raiseMileage(log.getVehicle(), savedLog);
                     return toResponse(savedLog);
                 });
     }
@@ -364,6 +366,17 @@ public class MaintenanceLogComponentImpl implements IMaintenanceLogComponent {
         return created;
     }
 
+    /**
+     * A log with a higher mileage than the vehicle's raises it (backend#90); a lower one changes nothing, so the
+     * mileage never goes down. The vehicle row is locked (see {@link #findOwnVehicleLocked}), so a mileage raised at the
+     * same time through {@code PUT /mileage} cannot be overwritten with a lower one.
+     */
+    private static void raiseMileage(Vehicle vehicle, MaintenanceLog log) {
+        if (log.getMileageAtPerformed() > vehicle.getCurrentMileage()) {
+            vehicle.setCurrentMileage(log.getMileageAtPerformed());
+        }
+    }
+
     /** The tasks the log contains, as a mutable list. */
     private List<MaintenanceTask> linkedTasks(Long logId) {
         return maintenanceLogTaskRepository.findAllByLog_Id(logId).stream()
@@ -438,6 +451,11 @@ public class MaintenanceLogComponentImpl implements IMaintenanceLogComponent {
     /** Vehicles of other users are treated like non-existent ones (404), so foreign ids cannot be probed. */
     private Optional<Vehicle> findOwnVehicle(Long vehicleId) {
         return vehicleRepository.findByIdAndUser_Id(vehicleId, currentUserComponent.getCurrentUserId());
+    }
+
+    /** Like {@link #findOwnVehicle}, but locks the vehicle row until the end of the transaction (writing a log). */
+    private Optional<Vehicle> findOwnVehicleLocked(Long vehicleId) {
+        return vehicleRepository.findLockedByIdAndUser_Id(vehicleId, currentUserComponent.getCurrentUserId());
     }
 
     /** Times the PDF generation for the monitoring ({@code bm.report.generated}); failures are counted, then rethrown. */
