@@ -31,7 +31,7 @@
         <!-- Overrides Spring Boot's managed version: 3.5.10 has CVE-2026-119210, -119276, -119280, -119281 (#117). -->
         <mariadb.version>3.5.11</mariadb.version>
         <cucumber.version>8.1.0</cucumber.version>
-        <openapi-generator-maven-plugin.version>7.27.0</openapi-generator-maven-plugin.version>
+        <openapi-generator-maven-plugin.version>7.28.0</openapi-generator-maven-plugin.version>
         <maven-remote-resources-plugin.version>3.3.0</maven-remote-resources-plugin.version>
         <openapitools-jackson-databind-nullable.version>0.2.13</openapitools-jackson-databind-nullable.version>
         <springdoc.version>3.2.1</springdoc.version>
