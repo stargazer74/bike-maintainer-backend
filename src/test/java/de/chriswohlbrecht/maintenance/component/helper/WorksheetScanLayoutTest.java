@@ -1,6 +1,7 @@
 package de.chriswohlbrecht.maintenance.component.helper;
 
 import de.chriswohlbrecht.maintenance.api.model.WorksheetTemplate;
+import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.CustomRow;
 import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.Field;
 import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.FieldKind;
 import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.Page;
@@ -12,6 +13,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -169,6 +171,8 @@ class WorksheetScanLayoutTest {
                         new ValveLayout(cylinders, valves)));
             }
         }
+        sheets.add(WorksheetScanLayout.custom(List.of(CustomRow.of(1, new BigDecimal("0.6"), new BigDecimal("0.7")))));
+        sheets.add(WorksheetScanLayout.custom(customRows(23)));
         return sheets;
     }
 
@@ -214,7 +218,8 @@ class WorksheetScanLayoutTest {
                             .append("\", \"left\": ").append(format(field.left()))
                             .append(", \"top\": ").append(format(field.top()))
                             .append(", \"integerDigits\": ").append(field.integerDigits())
-                            .append(", \"decimalDigits\": ").append(field.decimalDigits()).append('}');
+                            .append(", \"decimalDigits\": ").append(field.decimalDigits())
+                            .append(field.signed() ? ", \"signed\": true" : "").append('}');
                 }
                 json.append(fields.isEmpty() ? "" : "\n      ").append("]}")
                         .append(p < sheet.pages().size() - 1 ? ",\n" : "\n");
@@ -222,6 +227,77 @@ class WorksheetScanLayoutTest {
             json.append("    ]}").append(s < sheets.size() - 1 ? ",\n" : "\n");
         }
         return json.append("  ]\n}\n").toString();
+    }
+
+    @Test
+    void customRow_derivesTheBoxesFromTheLimits() {
+        assertThat(CustomRow.of(1, new BigDecimal("0.6"), new BigDecimal("0.7")))
+                .isEqualTo(new CustomRow(1, 1, 2, false));
+        assertThat(CustomRow.of(2, new BigDecimal("1100"), null)).isEqualTo(new CustomRow(2, 5, 0, false));
+        assertThat(CustomRow.of(3, null, new BigDecimal("-25"))).isEqualTo(new CustomRow(3, 3, 0, true));
+        assertThat(CustomRow.of(4, new BigDecimal("3.50"), new BigDecimal("4"))).isEqualTo(new CustomRow(4, 1, 2, false));
+        assertThat(CustomRow.of(5, new BigDecimal("0.125"), new BigDecimal("0.15")))
+                .isEqualTo(new CustomRow(5, 1, 3, false));
+        // At most 8 boxes: the decimals give way first.
+        assertThat(CustomRow.of(6, new BigDecimal("-99999.25"), new BigDecimal("99999.5")))
+                .isEqualTo(new CustomRow(6, 5, 2, true));
+    }
+
+    @Test
+    void custom_eightTargetValuesPerPageAndTheFillInFieldsBelowTheLast() {
+        Sheet sheet = WorksheetScanLayout.custom(customRows(19));
+
+        assertThat(sheet.pages()).hasSize(3);
+        assertThat(sheet.pages().get(0).fields()).hasSize(8);
+        assertThat(sheet.pages().get(0).fillInTop()).isNull();
+        assertThat(sheet.pages().get(2).fields()).extracting(Field::id)
+                .containsExactly("custom.117", "custom.118", "custom.119");
+        assertThat(sheet.pages().get(2).fillInTop()).isNotNull();
+    }
+
+    @Test
+    void custom_needsTargetValuesAndItsOwnFactory() {
+        assertThatThrownBy(() -> WorksheetScanLayout.custom(List.of())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> WorksheetScanLayout.of(WorksheetTemplate.CUSTOM, null))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void qrContent_ofTheCustomSheet_listsTheTargetValuesOfThePage() {
+        Sheet sheet = WorksheetScanLayout.custom(List.of(
+                CustomRow.of(12, new BigDecimal("0.6"), new BigDecimal("0.7")),
+                CustomRow.of(15, null, new BigDecimal("-25"))));
+
+        assertThat(sheet.qrContent(7L, 1)).isEqualTo("BMWS;v=1;t=CUSTOM;id=7;p=1/1;s=12:1.2,15:-3.0");
+        assertThat(sheet.demoQrContent(1)).isEqualTo("BMWD;v=1;t=CUSTOM;p=1/1;s=12:1.2,15:-3.0");
+    }
+
+    /**
+     * The longest content a page can carry – eight target values with long IDs and signs – must still give a QR code
+     * coarse enough for a photo: at most version 8 (49 modules, 1.3 pt each at 64 pt).
+     */
+    @Test
+    void qrContent_ofAFullCustomPage_staysSmall() {
+        List<CustomRow> rows = new ArrayList<>();
+        for (int i = 0; i < WorksheetScanLayout.CUSTOM_ROWS_PER_PAGE; i++) {
+            rows.add(new CustomRow(99_999_990L + i, 5, 2, true));
+        }
+        String content = WorksheetScanLayout.custom(rows).qrContent(99_999_999L, 1);
+
+        assertThat(WorksheetPdfHelper.qrModules(content).length).as(content).isLessThanOrEqualTo(49);
+    }
+
+    /** IDs 101, 102, …; formats alternate between a range in mm, a minimum in rpm and a negative maximum. */
+    private static List<CustomRow> customRows(int count) {
+        List<CustomRow> rows = new ArrayList<>();
+        for (int i = 1; i <= count; i++) {
+            rows.add(switch (i % 3) {
+                case 0 -> CustomRow.of(100 + i, new BigDecimal("0.6"), new BigDecimal("0.7"));
+                case 1 -> CustomRow.of(100 + i, new BigDecimal("1100"), null);
+                default -> CustomRow.of(100 + i, null, new BigDecimal("-25"));
+            });
+        }
+        return rows;
     }
 
     private static List<String> ids(Sheet sheet) {

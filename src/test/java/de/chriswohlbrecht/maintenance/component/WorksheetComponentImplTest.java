@@ -7,7 +7,11 @@ import de.chriswohlbrecht.maintenance.component.helper.WorksheetPdfHelper;
 import de.chriswohlbrecht.maintenance.component.helper.WorksheetPrefill;
 import de.chriswohlbrecht.maintenance.component.model.Access;
 import de.chriswohlbrecht.maintenance.component.model.Worksheet;
+import de.chriswohlbrecht.maintenance.persistence.model.CustomSpecification;
 import de.chriswohlbrecht.maintenance.persistence.model.MaintenanceLog;
+import de.chriswohlbrecht.maintenance.persistence.model.MaintenanceTask;
+import de.chriswohlbrecht.maintenance.persistence.repository.CustomSpecificationRepository;
+import de.chriswohlbrecht.maintenance.persistence.repository.MaintenanceTaskRepository;
 import de.chriswohlbrecht.maintenance.persistence.model.MeasurementValve;
 import de.chriswohlbrecht.maintenance.persistence.model.VehicleSpecification;
 import de.chriswohlbrecht.maintenance.persistence.repository.MeasurementValveRepository;
@@ -37,9 +41,11 @@ import java.time.ZoneId;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.lenient;
@@ -73,6 +79,12 @@ class WorksheetComponentImplTest {
     private MeasurementValveRepository measurementValveRepository;
 
     @Mock
+    private CustomSpecificationRepository customSpecificationRepository;
+
+    @Mock
+    private MaintenanceTaskRepository maintenanceTaskRepository;
+
+    @Mock
     private IAccessComponent accessComponent;
 
     private SimpleMeterRegistry meterRegistry;
@@ -84,7 +96,8 @@ class WorksheetComponentImplTest {
         meterRegistry = new SimpleMeterRegistry();
         lenient().when(currentUserComponent.getCurrentUserId()).thenReturn(USER_ID);
         worksheetComponent = new WorksheetComponentImpl(vehicleRepository, vehicleSpecificationRepository,
-                measurementValveRepository, currentUserComponent, userLocaleComponent, worksheetPdfHelper, CLOCK,
+                measurementValveRepository, customSpecificationRepository, maintenanceTaskRepository,
+                currentUserComponent, userLocaleComponent, worksheetPdfHelper, CLOCK,
                 meterRegistry, accessComponent);
         lenient().when(accessComponent.requireWriteAccess()).thenReturn(Access.full(false));
     }
@@ -95,6 +108,50 @@ class WorksheetComponentImplTest {
 
         assertThat(worksheetComponent.listWorksheetTemplates(vehicle.getId()))
                 .contains(List.of(WorksheetTemplate.BRAKES, WorksheetTemplate.CHAIN, WorksheetTemplate.TIRES));
+    }
+
+    @Test
+    void listWorksheetTemplates_offersCustomOnlyWithActiveOwnTargetValues() {
+        Vehicle vehicle = ownVehicle(VehicleType.BICYCLE);
+        when(customSpecificationRepository.countByVehicle_IdAndArchivedFalse(vehicle.getId())).thenReturn(0L, 2L);
+
+        assertThat(worksheetComponent.listWorksheetTemplates(vehicle.getId()).orElseThrow())
+                .doesNotContain(WorksheetTemplate.CUSTOM);
+        assertThat(worksheetComponent.listWorksheetTemplates(vehicle.getId()).orElseThrow())
+                .containsExactly(WorksheetTemplate.BRAKES, WorksheetTemplate.CHAIN, WorksheetTemplate.TIRES,
+                        WorksheetTemplate.CUSTOM);
+    }
+
+    @Test
+    void generateWorksheet_custom_printsActiveTargetValuesGroupedByTask() {
+        Vehicle vehicle = ownVehicle(VehicleType.MOTORCYCLE);
+        when(customSpecificationRepository.findAllByVehicle_IdOrderByArchivedAscSortOrderAscIdAsc(vehicle.getId()))
+                .thenReturn(List.of(custom(1L, "Zuendkerze", 5L, false), custom(2L, "Frostschutz", null, false),
+                        custom(3L, "Kerzenstecker", 5L, false), custom(4L, "Alt", null, true)));
+        when(maintenanceTaskRepository.findAllById(Set.of(5L)))
+                .thenReturn(List.of(MaintenanceTask.builder().id(5L).name("Zuendung").build()));
+        ArgumentCaptor<WorksheetPrefill> prefill = ArgumentCaptor.forClass(WorksheetPrefill.class);
+        when(worksheetPdfHelper.generate(ArgumentMatchers.eq(vehicle), ArgumentMatchers.eq(WorksheetTemplate.CUSTOM),
+                ArgumentMatchers.isNull(), prefill.capture(), any(), any(), anyBoolean())).thenReturn(new byte[]{4});
+
+        assertThat(worksheetComponent.generateWorksheet(vehicle.getId(), WorksheetTemplate.CUSTOM, null, null))
+                .isPresent();
+        assertThat(prefill.getValue().customLines())
+                .extracting(WorksheetPrefill.CustomLine::name, WorksheetPrefill.CustomLine::taskName)
+                .containsExactly(tuple("Zuendkerze", "Zuendung"),
+                        tuple("Kerzenstecker", "Zuendung"),
+                        tuple("Frostschutz", null));
+    }
+
+    @Test
+    void generateWorksheet_customWithoutActiveTargetValues_isRejected() {
+        Vehicle vehicle = ownVehicle(VehicleType.CAR);
+        when(customSpecificationRepository.findAllByVehicle_IdOrderByArchivedAscSortOrderAscIdAsc(vehicle.getId()))
+                .thenReturn(List.of(custom(4L, "Alt", null, true)));
+
+        assertThatThrownBy(() -> worksheetComponent.generateWorksheet(vehicle.getId(), WorksheetTemplate.CUSTOM,
+                null, null)).isInstanceOf(InvalidWorksheetRequestException.class);
+        verifyNoInteractions(worksheetPdfHelper);
     }
 
     @Test
@@ -247,6 +304,11 @@ class WorksheetComponentImplTest {
                 .shimOld(shimOld == null ? null : new BigDecimal(shimOld))
                 .shimNew(shimNew == null ? null : new BigDecimal(shimNew))
                 .build();
+    }
+
+    private static CustomSpecification custom(Long id, String name, Long taskId, boolean archived) {
+        return CustomSpecification.builder().id(id).name(name).unit("mm").min(BigDecimal.ONE).taskId(taskId)
+                .archived(archived).build();
     }
 
     private Vehicle ownVehicle(VehicleType type) {

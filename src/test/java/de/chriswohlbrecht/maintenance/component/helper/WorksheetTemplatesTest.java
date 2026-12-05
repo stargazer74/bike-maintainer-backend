@@ -14,14 +14,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class WorksheetTemplatesTest {
 
+    /** CUSTOM fits every type; the component offers it only if the vehicle has own target values. */
     @ParameterizedTest
     @CsvSource({
-            "MOTORCYCLE, VALVE_CLEARANCE BRAKES CHAIN TIRES",
-            "CAR,        VALVE_CLEARANCE BRAKES TIRES",
-            "BICYCLE,    BRAKES CHAIN TIRES",
-            "E_BIKE,     BRAKES CHAIN TIRES",
-            "QUAD,       VALVE_CLEARANCE BRAKES CHAIN TIRES",
-            "SCOOTER,    VALVE_CLEARANCE BRAKES TIRES"
+            "MOTORCYCLE, VALVE_CLEARANCE BRAKES CHAIN TIRES CUSTOM",
+            "CAR,        VALVE_CLEARANCE BRAKES TIRES CUSTOM",
+            "BICYCLE,    BRAKES CHAIN TIRES CUSTOM",
+            "E_BIKE,     BRAKES CHAIN TIRES CUSTOM",
+            "QUAD,       VALVE_CLEARANCE BRAKES CHAIN TIRES CUSTOM",
+            "SCOOTER,    VALVE_CLEARANCE BRAKES TIRES CUSTOM"
     })
     void availableFor_listsTheFittingTemplatesInFixedOrder(VehicleType type, String expected) {
         assertThat(WorksheetTemplates.availableFor(type))

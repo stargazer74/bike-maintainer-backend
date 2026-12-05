@@ -9,10 +9,14 @@ import de.chriswohlbrecht.maintenance.component.helper.WorksheetTemplates;
 import de.chriswohlbrecht.maintenance.component.model.Access;
 import de.chriswohlbrecht.maintenance.component.model.Worksheet;
 import de.chriswohlbrecht.maintenance.exception.InvalidWorksheetRequestException;
+import de.chriswohlbrecht.maintenance.persistence.model.CustomSpecification;
 import de.chriswohlbrecht.maintenance.persistence.model.MaintenanceLog;
+import de.chriswohlbrecht.maintenance.persistence.model.MaintenanceTask;
 import de.chriswohlbrecht.maintenance.persistence.model.MeasurementValve;
 import de.chriswohlbrecht.maintenance.persistence.model.Vehicle;
 import de.chriswohlbrecht.maintenance.persistence.model.VehicleSpecification;
+import de.chriswohlbrecht.maintenance.persistence.repository.CustomSpecificationRepository;
+import de.chriswohlbrecht.maintenance.persistence.repository.MaintenanceTaskRepository;
 import de.chriswohlbrecht.maintenance.persistence.repository.MeasurementValveRepository;
 import de.chriswohlbrecht.maintenance.persistence.repository.VehicleRepository;
 import de.chriswohlbrecht.maintenance.persistence.repository.VehicleSpecificationRepository;
@@ -27,10 +31,13 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
@@ -46,6 +53,8 @@ public class WorksheetComponentImpl implements IWorksheetComponent {
     private final VehicleRepository vehicleRepository;
     private final VehicleSpecificationRepository vehicleSpecificationRepository;
     private final MeasurementValveRepository measurementValveRepository;
+    private final CustomSpecificationRepository customSpecificationRepository;
+    private final MaintenanceTaskRepository maintenanceTaskRepository;
     private final ICurrentUserComponent currentUserComponent;
     private final IUserLocaleComponent userLocaleComponent;
     private final WorksheetPdfHelper worksheetPdfHelper;
@@ -55,7 +64,10 @@ public class WorksheetComponentImpl implements IWorksheetComponent {
 
     @Override
     public Optional<List<WorksheetTemplate>> listWorksheetTemplates(Long vehicleId) {
-        return findOwnVehicle(vehicleId).map(vehicle -> WorksheetTemplates.availableFor(vehicle.getType()));
+        return findOwnVehicle(vehicleId).map(vehicle -> WorksheetTemplates.availableFor(vehicle.getType()).stream()
+                .filter(template -> template != WorksheetTemplate.CUSTOM
+                        || customSpecificationRepository.countByVehicle_IdAndArchivedFalse(vehicleId) > 0)
+                .toList());
     }
 
     @Override
@@ -70,6 +82,9 @@ public class WorksheetComponentImpl implements IWorksheetComponent {
             }
             ValveLayout layout = valveLayout(template, cylinders, valvesPerCylinder);
             WorksheetPrefill prefill = prefill(vehicle, template);
+            if (template == WorksheetTemplate.CUSTOM && prefill.customLines().isEmpty()) {
+                throw new InvalidWorksheetRequestException("The vehicle has no own target values");
+            }
             LocalDate today = LocalDate.now(clock);
             Locale locale = userLocaleComponent.localeOf(vehicle.getUser());
             // During the trial the sheet can be printed and filled in, but the app does not take over its values.
@@ -112,7 +127,36 @@ public class WorksheetComponentImpl implements IWorksheetComponent {
                         }
                     }));
         }
-        return new WorksheetPrefill(specification, shims);
+        List<WorksheetPrefill.CustomLine> customLines = template == WorksheetTemplate.CUSTOM
+                ? customLines(vehicle.getId())
+                : List.of();
+        return new WorksheetPrefill(specification, shims, customLines);
+    }
+
+    /**
+     * The active own target values in their order, those of the same task next to each other: each group where its
+     * first target value stands. Archived ones are not measured any more, so they are left out.
+     */
+    private List<WorksheetPrefill.CustomLine> customLines(Long vehicleId) {
+        List<CustomSpecification> active = customSpecificationRepository
+                .findAllByVehicle_IdOrderByArchivedAscSortOrderAscIdAsc(vehicleId).stream()
+                .filter(specification -> !specification.isArchived())
+                .toList();
+        Set<Long> taskIds = active.stream()
+                .map(CustomSpecification::getTaskId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, String> taskNames = maintenanceTaskRepository.findAllById(taskIds).stream()
+                .collect(Collectors.toMap(MaintenanceTask::getId, MaintenanceTask::getName));
+        Map<Optional<Long>, List<CustomSpecification>> byTask = active.stream()
+                .collect(Collectors.groupingBy(specification -> Optional.ofNullable(specification.getTaskId()),
+                        LinkedHashMap::new, Collectors.toList()));
+        return byTask.values().stream()
+                .flatMap(List::stream)
+                .map(specification -> new WorksheetPrefill.CustomLine(specification.getId(), specification.getName(),
+                        specification.getUnit(), specification.getMin(), specification.getMax(),
+                        specification.getTaskId() == null ? null : taskNames.get(specification.getTaskId())))
+                .toList();
     }
 
     private Optional<Vehicle> findOwnVehicle(Long vehicleId) {

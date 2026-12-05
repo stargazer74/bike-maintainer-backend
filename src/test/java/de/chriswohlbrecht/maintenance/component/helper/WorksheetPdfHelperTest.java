@@ -22,6 +22,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -70,9 +72,9 @@ class WorksheetPdfHelperTest {
     void everyTemplate_footerShowsTheWebsiteInBothLanguages(WorksheetTemplate template) throws IOException {
         ValveLayout valves = new ValveLayout(4, 4);
 
-        assertThat(text(helper.generate(vehicle(), template, valves, WorksheetPrefill.none(), PRINTED, Locale.GERMANY)))
+        assertThat(text(helper.generate(vehicle(), template, valves, prefillFor(template), PRINTED, Locale.GERMANY)))
                 .contains("Erstellt mit Bike Maintainer · www.bike-maintainer.de · am 10.11.2026");
-        assertThat(text(helper.generate(vehicle(), template, valves, WorksheetPrefill.none(), PRINTED, Locale.UK)))
+        assertThat(text(helper.generate(vehicle(), template, valves, prefillFor(template), PRINTED, Locale.UK)))
                 .contains("Created with Bike Maintainer · www.bike-maintainer.de · on 10 Nov 2026");
     }
 
@@ -162,7 +164,7 @@ class WorksheetPdfHelperTest {
     @ParameterizedTest
     @EnumSource(WorksheetTemplate.class)
     void everyTemplateFitsOnePageAndShowsTheFillInFields(WorksheetTemplate template) throws IOException {
-        byte[] pdf = helper.generate(vehicle(), template, new ValveLayout(2, 4), WorksheetPrefill.none(), PRINTED, Locale.GERMANY);
+        byte[] pdf = helper.generate(vehicle(), template, new ValveLayout(2, 4), prefillFor(template), PRINTED, Locale.GERMANY);
 
         try (PDDocument document = Loader.loadPDF(pdf)) {
             assertThat(document.getNumberOfPages()).isEqualTo(1);
@@ -253,8 +255,8 @@ class WorksheetPdfHelperTest {
     @EnumSource(WorksheetTemplate.class)
     void everyPageCarriesTheMarkersAndItsQrCode(WorksheetTemplate template) throws IOException {
         ValveLayout layout = new ValveLayout(8, 3);
-        WorksheetScanLayout.Sheet sheet = WorksheetScanLayout.of(template, layout);
-        byte[] pdf = helper.generate(vehicle(), template, layout, WorksheetPrefill.none(), PRINTED, Locale.GERMANY);
+        WorksheetScanLayout.Sheet sheet = sheetFor(template, layout);
+        byte[] pdf = helper.generate(vehicle(), template, layout, prefillFor(template), PRINTED, Locale.GERMANY);
 
         try (PDDocument document = Loader.loadPDF(pdf)) {
             assertThat(document.getNumberOfPages()).isEqualTo(sheet.pages().size());
@@ -283,8 +285,8 @@ class WorksheetPdfHelperTest {
     @EnumSource(WorksheetTemplate.class)
     void boxesAreDrawnWhereTheLayoutSaysAndAreEmptyInside(WorksheetTemplate template) throws IOException {
         ValveLayout layout = new ValveLayout(4, 4);
-        WorksheetScanLayout.Sheet sheet = WorksheetScanLayout.of(template, layout);
-        byte[] pdf = helper.generate(vehicle(), template, layout, WorksheetPrefill.none(), PRINTED, Locale.UK);
+        WorksheetScanLayout.Sheet sheet = sheetFor(template, layout);
+        byte[] pdf = helper.generate(vehicle(), template, layout, prefillFor(template), PRINTED, Locale.UK);
 
         try (PDDocument document = Loader.loadPDF(pdf)) {
             for (WorksheetScanLayout.Page page : sheet.pages()) {
@@ -312,6 +314,58 @@ class WorksheetPdfHelperTest {
                 prefill, PRINTED, Locale.GERMANY));
 
         assertThat(text).contains("zuletzt 2,55");
+    }
+
+    @Test
+    void custom_german_listsTheTargetValuesWithTaskTargetUnitAndSignBox() throws IOException {
+        byte[] pdf = helper.generate(vehicle(), WorksheetTemplate.CUSTOM, null, prefillFor(WorksheetTemplate.CUSTOM),
+                PRINTED, Locale.GERMANY);
+
+        assertThat(text(pdf))
+                .contains("Arbeitsblatt Eigene Sollwerte")
+                .contains("Eigene Sollwerte")
+                .contains("Zündkerze Elektrodenabstand")
+                .contains("Zündung prüfen")
+                .contains("0,6–0,7 mm")
+                .contains("min. 1.100 U/min")
+                .contains("max. -25 °C")
+                .contains("Erledigt von:");
+    }
+
+    @Test
+    void custom_moreThanEightTargetValues_continueOnTheNextPage() throws IOException {
+        List<WorksheetPrefill.CustomLine> lines = new ArrayList<>();
+        for (long id = 1; id <= 9; id++) {
+            lines.add(new WorksheetPrefill.CustomLine(id, "Wert " + id, "mm", BigDecimal.ONE, null, null));
+        }
+        byte[] pdf = helper.generate(vehicle(), WorksheetTemplate.CUSTOM, null,
+                new WorksheetPrefill(null, Map.of(), lines), PRINTED, Locale.GERMANY);
+
+        try (PDDocument document = Loader.loadPDF(pdf)) {
+            assertThat(document.getNumberOfPages()).isEqualTo(2);
+        }
+        assertThat(text(pdf)).contains("Wert 9");
+    }
+
+    /** CUSTOM needs its target values; the other templates print empty. */
+    private static WorksheetPrefill prefillFor(WorksheetTemplate template) {
+        if (template != WorksheetTemplate.CUSTOM) {
+            return WorksheetPrefill.none();
+        }
+        return new WorksheetPrefill(null, Map.of(), List.of(
+                new WorksheetPrefill.CustomLine(12, "Zündkerze Elektrodenabstand", "mm", new BigDecimal("0.6"),
+                        new BigDecimal("0.7"), "Zündung prüfen"),
+                new WorksheetPrefill.CustomLine(15, "Leerlaufdrehzahl", "U/min", new BigDecimal("1100"), null, null),
+                new WorksheetPrefill.CustomLine(18, "Frostschutz", "°C", null, new BigDecimal("-25"), null)));
+    }
+
+    private static WorksheetScanLayout.Sheet sheetFor(WorksheetTemplate template, ValveLayout layout) {
+        if (template != WorksheetTemplate.CUSTOM) {
+            return WorksheetScanLayout.of(template, layout);
+        }
+        return WorksheetScanLayout.custom(prefillFor(template).customLines().stream()
+                .map(line -> WorksheetScanLayout.CustomRow.of(line.specificationId(), line.min(), line.max()))
+                .toList());
     }
 
     private static BufferedImage render(PDDocument document, int page) throws IOException {

@@ -69,6 +69,35 @@ Feature: Worksheets (printable PDF forms)
       | bike    | BRAKES?cylinders=2                                  |
       | bike    | OIL                                                 |
 
+  Scenario: The worksheet of own target values is offered only while the vehicle has some (Epic #192)
+    When a GET request is sent to "/api/v1/vehicles/{bike}/worksheets/CUSTOM"
+    Then the response status code is 400
+    Given a maintenance task "ignition" exists for vehicle "bike" with body:
+      """
+      { "name": "Zuendung pruefen", "intervalKm": 10000 }
+      """
+    And a custom specification "plug" exists for vehicle "bike" with body:
+      """
+      { "name": "Zuendkerze Elektrodenabstand", "unit": "mm", "min": 0.6, "max": 0.7, "taskId": {ignition} }
+      """
+    And a custom specification "frost" exists for vehicle "bike" with body:
+      """
+      { "name": "Frostschutz", "unit": "°C", "max": -25 }
+      """
+    When a GET request is sent to "/api/v1/vehicles/{bike}/worksheets"
+    Then the JSON response array has 5 elements
+    And the JSON response value at "/4/template" equals "CUSTOM"
+    When a GET request is sent to "/api/v1/vehicles/{bike}/worksheets/CUSTOM"
+    Then the response status code is 200
+    And the response body is a valid PDF document
+    And the response header "Content-Disposition" contains "arbeitsblatt-eigene-sollwerte-tourer-"
+    And the PDF document contains "Arbeitsblatt Eigene Sollwerte"
+    And the PDF document contains "Zuendkerze Elektrodenabstand"
+    And the PDF document contains "Zuendung pruefen"
+    And the PDF document contains "max. -25 °C"
+    When a GET request is sent to "/api/v1/vehicles/{bike}/worksheets/CUSTOM?cylinders=2&valvesPerCylinder=4"
+    Then the response status code is 400
+
   Scenario: Another user's vehicle answers 404
     Given I am logged in as "bob@example.org"
     When a GET request is sent to "/api/v1/vehicles/{bike}/worksheets"

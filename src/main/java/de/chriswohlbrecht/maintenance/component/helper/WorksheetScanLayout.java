@@ -3,9 +3,12 @@ package de.chriswohlbrecht.maintenance.component.helper;
 import de.chriswohlbrecht.maintenance.api.model.WorksheetTemplate;
 import de.chriswohlbrecht.maintenance.persistence.type.ValveKind;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Collectors;
 
 /**
  * Where everything sits on a worksheet, so that the app can read a photo of the filled-in sheet without recognising
@@ -57,6 +60,15 @@ public final class WorksheetScanLayout {
     static final float FILL_IN_HEIGHT = 7 * LINE_HEIGHT;
     static final float FILL_IN_BOTTOM = 785f;
 
+    /** Most own target values on one page of the CUSTOM sheet: keeps the QR code, which lists them, readable. */
+    public static final int CUSTOM_ROWS_PER_PAGE = 8;
+    /** Most boxes of an own target value (sign, integer and decimal digits): they must fit the "actual" column. */
+    static final int CUSTOM_MAX_BOXES = 8;
+    /** Most integer digits of an own target value: values go up to 99999.999. */
+    static final int CUSTOM_MAX_INTEGER_DIGITS = 5;
+    /** Most decimal digits of an own target value. */
+    static final int CUSTOM_MAX_DECIMAL_DIGITS = 3;
+
     /** Valve, target, actual, old shim, new shim, ok. */
     static final float[] VALVE_COLUMNS = {0.18f, 0.16f, 0.20f, 0.20f, 0.20f, 0.06f};
     /** Check point, target or limit, actual value or finding, ok. */
@@ -72,27 +84,31 @@ public final class WorksheetScanLayout {
 
     /**
      * One field the app reads. For {@link FieldKind#DIGITS}, ({@code left}, {@code top}) is the top left corner of the
-     * first box; the boxes follow without gaps except one of {@link #SEPARATOR_WIDTH} after the integer digits. For
-     * {@link FieldKind#CHECKBOX} it is the top left corner of the box ({@link #CHECKBOX_SIZE}).
+     * first box; the boxes follow without gaps except one of {@link #SEPARATOR_WIDTH} after the integer digits. A
+     * {@code signed} field starts with one more box for a minus sign. For {@link FieldKind#CHECKBOX} it is the top left
+     * corner of the box ({@link #CHECKBOX_SIZE}).
      *
-     * @param id e.g. {@code valves.2.EXHAUST.1.measured}, {@code brakes.padFront}, {@code chain.cleaned}
+     * @param id e.g. {@code valves.2.EXHAUST.1.measured}, {@code brakes.padFront}, {@code chain.cleaned},
+     *           {@code custom.12}
      */
-    public record Field(String id, FieldKind kind, float left, float top, int integerDigits, int decimalDigits) {
+    public record Field(String id, FieldKind kind, float left, float top, int integerDigits, int decimalDigits,
+                        boolean signed) {
 
         static Field digits(String id, float left, float top, int integerDigits, int decimalDigits) {
-            return new Field(id, FieldKind.DIGITS, left, top, integerDigits, decimalDigits);
+            return new Field(id, FieldKind.DIGITS, left, top, integerDigits, decimalDigits, false);
         }
 
         static Field checkbox(String id, float left, float top) {
-            return new Field(id, FieldKind.CHECKBOX, left, top, 0, 0);
+            return new Field(id, FieldKind.CHECKBOX, left, top, 0, 0, false);
         }
 
-        /** Width of all boxes including the separator gap. */
+        /** Width of all boxes including the sign box and the separator gap. */
         public float width() {
             if (kind == FieldKind.CHECKBOX) {
                 return CHECKBOX_SIZE;
             }
-            return (integerDigits + decimalDigits) * DIGIT_WIDTH + (decimalDigits > 0 ? SEPARATOR_WIDTH : 0f);
+            return (integerDigits + decimalDigits + (signed ? 1 : 0)) * DIGIT_WIDTH
+                    + (decimalDigits > 0 ? SEPARATOR_WIDTH : 0f);
         }
 
         public float height() {
@@ -145,7 +161,7 @@ public final class WorksheetScanLayout {
     }
 
     /** Something drawn on a page, at {@code top}. */
-    public sealed interface Block permits CheckboxLine, CheckTable, CylinderTable {
+    public sealed interface Block permits CheckboxLine, CheckTable, CylinderTable, CustomTable {
 
         float top();
     }
@@ -198,6 +214,67 @@ public final class WorksheetScanLayout {
     }
 
     /**
+     * An own target value on the CUSTOM sheet (Epic #192) and the format of its boxes, derived from its limits by
+     * {@link #of}. The QR code carries both, so a photo can be read even after the limits were changed.
+     */
+    public record CustomRow(long specificationId, int integerDigits, int decimalDigits, boolean signed) {
+
+        /**
+         * Decimals: none for whole-number limits, otherwise one more than the limits have (at most 3). Integer digits:
+         * those of the larger limit, one more if a limit is missing (open range). A sign box if a limit is negative.
+         * At most {@link #CUSTOM_MAX_BOXES} boxes; decimals give way first.
+         */
+        public static CustomRow of(long specificationId, BigDecimal min, BigDecimal max) {
+            int scale = Math.max(scale(min), scale(max));
+            int decimals = scale == 0 ? 0 : Math.min(CUSTOM_MAX_DECIMAL_DIGITS, scale + 1);
+            BigDecimal largest = abs(min).max(abs(max));
+            int integers = integerDigits(largest) + (min == null || max == null ? 1 : 0);
+            integers = Math.min(CUSTOM_MAX_INTEGER_DIGITS, integers);
+            boolean signed = (min != null && min.signum() < 0) || (max != null && max.signum() < 0);
+            while ((signed ? 1 : 0) + integers + decimals > CUSTOM_MAX_BOXES) {
+                if (decimals > 0) {
+                    decimals--;
+                } else {
+                    integers--;
+                }
+            }
+            return new CustomRow(specificationId, integers, decimals, signed);
+        }
+
+        /** In the QR code, e.g. {@code 12:1.2} or {@code 15:-2.0}: ID, sign, integer and decimal digits. */
+        String qrToken() {
+            return specificationId + ":" + (signed ? "-" : "") + integerDigits + "." + decimalDigits;
+        }
+
+        private static int scale(BigDecimal value) {
+            return value == null ? 0 : Math.max(0, value.stripTrailingZeros().scale());
+        }
+
+        private static BigDecimal abs(BigDecimal value) {
+            return value == null ? BigDecimal.ZERO : value.abs();
+        }
+
+        private static int integerDigits(BigDecimal value) {
+            return value.setScale(0, RoundingMode.DOWN).toPlainString().length();
+        }
+    }
+
+    /** Heading, header row and one row per own target value. */
+    public record CustomTable(float top, List<CustomTableRow> rows) implements Block {
+
+        public CustomTable {
+            rows = List.copyOf(rows);
+        }
+
+        public float headerTop() {
+            return top + HEADING_HEIGHT;
+        }
+    }
+
+    public record CustomTableRow(float top, CustomRow row, Field actual) {
+    }
+
+    /**
      * One printed page.
      *
      * @param fillInTop top of the fill-in fields (date, mileage, …) if they are on this page, else {@code null}
@@ -225,6 +302,7 @@ public final class WorksheetScanLayout {
                         fields.add(row.shimOld());
                         fields.add(row.shimNew());
                     });
+                    case CustomTable table -> table.rows().forEach(row -> fields.add(row.actual()));
                 }
             }
             return fields;
@@ -239,7 +317,8 @@ public final class WorksheetScanLayout {
         }
 
         /**
-         * Content of the QR code on {@code page}, e.g. {@code BMWS;v=1;t=VALVE_CLEARANCE;id=42;c=4;vpc=4;p=1/2}.
+         * Content of the QR code on {@code page}, e.g. {@code BMWS;v=1;t=VALVE_CLEARANCE;id=42;c=4;vpc=4;p=1/2}; the
+         * CUSTOM sheet adds the target values of the page in their order, e.g. {@code ;s=12:1.2,15:-2.0}.
          */
         public String qrContent(long vehicleId, int page) {
             return content("BMWS", vehicleId, page);
@@ -262,7 +341,15 @@ public final class WorksheetScanLayout {
             if (valves != null) {
                 content.append(";c=").append(valves.cylinders()).append(";vpc=").append(valves.valvesPerCylinder());
             }
-            return content.append(";p=").append(page).append('/').append(pages.size()).toString();
+            content.append(";p=").append(page).append('/').append(pages.size());
+            if (template == WorksheetTemplate.CUSTOM) {
+                content.append(";s=").append(pages.get(page - 1).blocks().stream()
+                        .filter(CustomTable.class::isInstance)
+                        .flatMap(block -> ((CustomTable) block).rows().stream())
+                        .map(row -> row.row().qrToken())
+                        .collect(Collectors.joining(",")));
+            }
+            return content.toString();
         }
     }
 
@@ -276,9 +363,13 @@ public final class WorksheetScanLayout {
                 new float[]{PAGE_WIDTH - far, PAGE_HEIGHT - far});
     }
 
-    /** @param valves only for {@link WorksheetTemplate#VALVE_CLEARANCE}, ignored otherwise */
+    /**
+     * @param valves only for {@link WorksheetTemplate#VALVE_CLEARANCE}, ignored otherwise
+     * @throws IllegalArgumentException for {@link WorksheetTemplate#CUSTOM}, which needs {@link #custom}
+     */
     public static Sheet of(WorksheetTemplate template, ValveLayout valves) {
         return switch (template) {
+            case CUSTOM -> throw new IllegalArgumentException("The CUSTOM sheet needs its target values");
             case VALVE_CLEARANCE -> valveClearance(valves);
             case BRAKES -> singlePage(template, List.of(
                     table(Section.FRONT, digits(CheckPoint.PAD_THICKNESS, "brakes.padFront", 2, 2),
@@ -372,6 +463,37 @@ public final class WorksheetScanLayout {
             top += block.height();
         }
         return new Sheet(template, null, List.of(new Page(1, blocks, top)));
+    }
+
+    // ---- own target values: one table per page, the fill-in fields below the last one ----
+
+    /**
+     * The CUSTOM sheet (Epic #192): {@link #CUSTOM_ROWS_PER_PAGE} target values per page, in the given order. The fill-in
+     * fields always fit below the last table.
+     */
+    public static Sheet custom(List<CustomRow> rows) {
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("The CUSTOM sheet needs at least one target value");
+        }
+        List<Page> pages = new ArrayList<>();
+        int pageCount = (rows.size() + CUSTOM_ROWS_PER_PAGE - 1) / CUSTOM_ROWS_PER_PAGE;
+        for (int page = 0; page < pageCount; page++) {
+            List<CustomRow> onPage = rows.subList(page * CUSTOM_ROWS_PER_PAGE,
+                    Math.min(rows.size(), (page + 1) * CUSTOM_ROWS_PER_PAGE));
+            float actualLeft = columnLeft(CHECK_COLUMNS, 2) + CELL_INSET;
+            List<CustomTableRow> placed = new ArrayList<>();
+            float rowTop = CONTENT_TOP + HEADING_HEIGHT + HEADER_ROW_HEIGHT;
+            for (CustomRow row : onPage) {
+                placed.add(new CustomTableRow(rowTop, row, new Field("custom." + row.specificationId(),
+                        FieldKind.DIGITS, actualLeft, boxTop(rowTop), row.integerDigits(), row.decimalDigits(),
+                        row.signed())));
+                rowTop += ROW_HEIGHT;
+            }
+            boolean last = page == pageCount - 1;
+            pages.add(new Page(page + 1, List.of(new CustomTable(CONTENT_TOP, placed)),
+                    last ? CONTENT_TOP + tableHeight(onPage.size()) : null));
+        }
+        return new Sheet(WorksheetTemplate.CUSTOM, null, pages);
     }
 
     // ---- valve clearance: cylinder tables, as many per page as fit ----
