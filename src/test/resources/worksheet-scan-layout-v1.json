@@ -1142,6 +1142,42 @@
         {"id": "valves.8.EXHAUST.2.shimOld", "kind": "DIGITS", "left": 322.45, "top": 533.00, "integerDigits": 1, "decimalDigits": 3},
         {"id": "valves.8.EXHAUST.2.shimNew", "kind": "DIGITS", "left": 421.50, "top": 533.00, "integerDigits": 1, "decimalDigits": 3}
       ]}
+    ]},
+    {"template": "CUSTOM", "pages": [
+      {"number": 1, "fields": [
+        {"id": "custom.1", "kind": "DIGITS", "left": 332.35, "top": 223.00, "integerDigits": 1, "decimalDigits": 2}
+      ]}
+    ]},
+    {"template": "CUSTOM", "pages": [
+      {"number": 1, "fields": [
+        {"id": "custom.101", "kind": "DIGITS", "left": 332.35, "top": 223.00, "integerDigits": 5, "decimalDigits": 0},
+        {"id": "custom.102", "kind": "DIGITS", "left": 332.35, "top": 253.00, "integerDigits": 3, "decimalDigits": 0, "signed": true},
+        {"id": "custom.103", "kind": "DIGITS", "left": 332.35, "top": 283.00, "integerDigits": 1, "decimalDigits": 2},
+        {"id": "custom.104", "kind": "DIGITS", "left": 332.35, "top": 313.00, "integerDigits": 5, "decimalDigits": 0},
+        {"id": "custom.105", "kind": "DIGITS", "left": 332.35, "top": 343.00, "integerDigits": 3, "decimalDigits": 0, "signed": true},
+        {"id": "custom.106", "kind": "DIGITS", "left": 332.35, "top": 373.00, "integerDigits": 1, "decimalDigits": 2},
+        {"id": "custom.107", "kind": "DIGITS", "left": 332.35, "top": 403.00, "integerDigits": 5, "decimalDigits": 0},
+        {"id": "custom.108", "kind": "DIGITS", "left": 332.35, "top": 433.00, "integerDigits": 3, "decimalDigits": 0, "signed": true}
+      ]},
+      {"number": 2, "fields": [
+        {"id": "custom.109", "kind": "DIGITS", "left": 332.35, "top": 223.00, "integerDigits": 1, "decimalDigits": 2},
+        {"id": "custom.110", "kind": "DIGITS", "left": 332.35, "top": 253.00, "integerDigits": 5, "decimalDigits": 0},
+        {"id": "custom.111", "kind": "DIGITS", "left": 332.35, "top": 283.00, "integerDigits": 3, "decimalDigits": 0, "signed": true},
+        {"id": "custom.112", "kind": "DIGITS", "left": 332.35, "top": 313.00, "integerDigits": 1, "decimalDigits": 2},
+        {"id": "custom.113", "kind": "DIGITS", "left": 332.35, "top": 343.00, "integerDigits": 5, "decimalDigits": 0},
+        {"id": "custom.114", "kind": "DIGITS", "left": 332.35, "top": 373.00, "integerDigits": 3, "decimalDigits": 0, "signed": true},
+        {"id": "custom.115", "kind": "DIGITS", "left": 332.35, "top": 403.00, "integerDigits": 1, "decimalDigits": 2},
+        {"id": "custom.116", "kind": "DIGITS", "left": 332.35, "top": 433.00, "integerDigits": 5, "decimalDigits": 0}
+      ]},
+      {"number": 3, "fields": [
+        {"id": "custom.117", "kind": "DIGITS", "left": 332.35, "top": 223.00, "integerDigits": 3, "decimalDigits": 0, "signed": true},
+        {"id": "custom.118", "kind": "DIGITS", "left": 332.35, "top": 253.00, "integerDigits": 1, "decimalDigits": 2},
+        {"id": "custom.119", "kind": "DIGITS", "left": 332.35, "top": 283.00, "integerDigits": 5, "decimalDigits": 0},
+        {"id": "custom.120", "kind": "DIGITS", "left": 332.35, "top": 313.00, "integerDigits": 3, "decimalDigits": 0, "signed": true},
+        {"id": "custom.121", "kind": "DIGITS", "left": 332.35, "top": 343.00, "integerDigits": 1, "decimalDigits": 2},
+        {"id": "custom.122", "kind": "DIGITS", "left": 332.35, "top": 373.00, "integerDigits": 5, "decimalDigits": 0},
+        {"id": "custom.123", "kind": "DIGITS", "left": 332.35, "top": 403.00, "integerDigits": 3, "decimalDigits": 0, "signed": true}
+      ]}
     ]}
   ]
 }

@@ -229,6 +229,14 @@ final class PdfPageWriter {
         setColor(TEXT_COLOR);
     }
 
+    /** A rectangle filled in the light grey of table headers, {@code top} measured from the top edge of the page. */
+    void shadeRect(float left, float top, float width, float height) throws IOException {
+        setColor(HEADER_FILL);
+        contentStream.addRect(left, pageHeight - top - height, width, height);
+        contentStream.fill();
+        setColor(TEXT_COLOR);
+    }
+
     /** The outline of a rectangle in dark grey, {@code top} measured from the top edge of the page. */
     void strokeRect(float left, float top, float width, float height, float lineWidth) throws IOException {
         contentStream.setStrokingColor(MUTED_COLOR[0], MUTED_COLOR[1], MUTED_COLOR[2]);

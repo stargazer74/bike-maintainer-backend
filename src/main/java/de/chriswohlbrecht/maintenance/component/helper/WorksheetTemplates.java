@@ -18,7 +18,9 @@ public final class WorksheetTemplates {
             WorksheetTemplate.BRAKES, EnumSet.allOf(VehicleType.class),
             WorksheetTemplate.CHAIN,
             EnumSet.of(VehicleType.MOTORCYCLE, VehicleType.BICYCLE, VehicleType.E_BIKE, VehicleType.QUAD),
-            WorksheetTemplate.TIRES, EnumSet.allOf(VehicleType.class));
+            WorksheetTemplate.TIRES, EnumSet.allOf(VehicleType.class),
+            // Own target values (Epic #192): every type, but only offered if the vehicle has some.
+            WorksheetTemplate.CUSTOM, EnumSet.allOf(VehicleType.class));
 
     private WorksheetTemplates() {
     }

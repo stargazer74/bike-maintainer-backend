@@ -6,6 +6,9 @@ import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.Check
 import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.CheckRow;
 import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.CheckTable;
 import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.CheckboxLine;
+import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.CustomRow;
+import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.CustomTable;
+import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.CustomTableRow;
 import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.CylinderTable;
 import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.Field;
 import de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.Page;
@@ -31,6 +34,9 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 import static de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.CHECK_COLUMNS;
 import static de.chriswohlbrecht.maintenance.component.helper.WorksheetScanLayout.CONTENT_LEFT;
@@ -90,7 +96,11 @@ public class WorksheetPdfHelper {
             PdfTexts texts = new PdfTexts(messageSource, locale);
             Values values = new Values(prefill.specification(), locale, texts);
             String titleKey = "worksheet.title." + template.name();
-            Sheet sheet = WorksheetScanLayout.of(template, layout);
+            Sheet sheet = template == WorksheetTemplate.CUSTOM
+                    ? WorksheetScanLayout.custom(prefill.customLines().stream()
+                            .map(line -> CustomRow.of(line.specificationId(), line.min(), line.max()))
+                            .toList())
+                    : WorksheetScanLayout.of(template, layout);
             PdfPageWriter writer = new PdfPageWriter(document, texts.frame(titleKey, vehicle, printDate));
             String separator = String.valueOf(DecimalFormatSymbols.getInstance(locale).getDecimalSeparator());
             Renderer renderer = new Renderer(writer, texts, values, prefill, separator);
@@ -207,6 +217,7 @@ public class WorksheetPdfHelper {
                 case CheckboxLine line -> checkboxLine(line);
                 case CheckTable table -> checkTable(table);
                 case CylinderTable table -> cylinderTable(table);
+                case CustomTable table -> customTable(table);
             }
         }
 
@@ -278,14 +289,51 @@ public class WorksheetPdfHelper {
             }
         }
 
+        /** Like a check table; the task of a target value below its name, the unit with the target. */
+        private void customTable(CustomTable table) throws IOException {
+            heading(texts.get("worksheet.custom.heading"), table.top());
+            writer.writeTableRowAt(table.headerTop(), HEADER_ROW_HEIGHT, List.of(
+                    PdfCell.of(texts.get("worksheet.column.checkpoint")),
+                    PdfCell.of(texts.get("worksheet.column.target")),
+                    PdfCell.of(texts.get("worksheet.column.actual")),
+                    PdfCell.of(texts.get("worksheet.column.ok"))), CHECK_COLUMNS, FONT_HEADING, TABLE_FONT_SIZE,
+                    true);
+            Map<Long, WorksheetPrefill.CustomLine> lines = prefill.customLines().stream()
+                    .collect(Collectors.toMap(WorksheetPrefill.CustomLine::specificationId, Function.identity()));
+            float labelWidth = WorksheetScanLayout.CONTENT_WIDTH * CHECK_COLUMNS[0] - 8f;
+            for (CustomTableRow row : table.rows()) {
+                WorksheetPrefill.CustomLine line = lines.get(row.row().specificationId());
+                writer.writeTableRowAt(row.top(), ROW_HEIGHT, List.of(PdfCell.blank(),
+                                PdfCell.of(values.custom(line.min(), line.max(), line.unit())), PdfCell.blank(),
+                                PdfCell.checkbox()),
+                        CHECK_COLUMNS, FONT_TEXT, TABLE_FONT_SIZE, false);
+                if (line.taskName() == null) {
+                    writer.writeTextAt(line.name(), FONT_TEXT, TABLE_FONT_SIZE, CONTENT_LEFT + 4f, row.top() + 19f,
+                            labelWidth, false);
+                } else {
+                    writer.writeTextAt(line.name(), FONT_TEXT, TABLE_FONT_SIZE, CONTENT_LEFT + 4f, row.top() + 13f,
+                            labelWidth, false);
+                    writer.writeTextAt(line.taskName(), FONT_TEXT, 8f, CONTENT_LEFT + 4f, row.top() + 24f,
+                            labelWidth, true);
+                }
+                digits(row.actual());
+            }
+        }
+
         private void heading(String text, float top) throws IOException {
             writer.writeTextAt(text, FONT_HEADING, 12f, CONTENT_LEFT, top + 14f, WorksheetScanLayout.CONTENT_WIDTH,
                     false);
         }
 
-        /** One box per digit, the decimal separator of the owner's language in the gap. */
+        /** One box per digit, the decimal separator of the owner's language in the gap; a sign box first if signed. */
         private void digits(Field field) throws IOException {
             float left = field.left();
+            if (field.signed()) {
+                // Shaded, so it reads as "the sign goes here"; printed text inside would be read as handwriting.
+                writer.shadeRect(left, field.top(), DIGIT_WIDTH, DIGIT_HEIGHT);
+                writer.strokeRect(left, field.top(), DIGIT_WIDTH, DIGIT_HEIGHT, DIGIT_LINE_WIDTH);
+                left += DIGIT_WIDTH;
+            }
             for (int digit = 0; digit < field.integerDigits() + field.decimalDigits(); digit++) {
                 if (digit == field.integerDigits() && field.decimalDigits() > 0) {
                     writer.writeTextAt(separator, FONT_HEADING, 14f, left + 2f, field.top() + DIGIT_HEIGHT - 2f,
@@ -349,6 +397,25 @@ public class WorksheetPdfHelper {
 
         String max(BigDecimal value) {
             return value == null ? "" : texts.get("worksheet.limit.max", mm(value));
+        }
+
+        /** E.g. {@code 0,6–0,7 mm}, {@code min. 1.100 U/min}, {@code max. −25 °C}: as many decimals as the limits. */
+        String custom(BigDecimal min, BigDecimal max, String unit) {
+            String target;
+            if (min == null) {
+                target = texts.get("worksheet.limit.max", plain(max));
+            } else if (max == null) {
+                target = texts.get("worksheet.limit.min", plain(min));
+            } else {
+                target = plain(min) + "–" + plain(max);
+            }
+            return target + " " + unit;
+        }
+
+        private String plain(BigDecimal value) {
+            NumberFormat format = NumberFormat.getNumberInstance(locale);
+            format.setMaximumFractionDigits(3);
+            return format.format(value);
         }
 
         String range(BigDecimal min, BigDecimal max) {
