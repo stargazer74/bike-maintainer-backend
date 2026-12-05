@@ -50,6 +50,7 @@ Feature: Access status – trial, subscription and read-only accounts (portal mo
       | POST   | /api/v1/vehicles/{bike}/maintenance-logs     | { "performedAt": "2026-01-10", "mileageAtPerformed": 1500, "performedTaskIds": [] }                            |
       | PUT    | /api/v1/vehicles/{bike}/specifications       | { "cylinders": 2 }                                                                                             |
       | PUT    | /api/v1/vehicles/{bike}/mileage              | { "mileage": 3000 }                                                                                            |
+      | POST   | /api/v1/vehicles/{bike}/custom-specifications | { "name": "Zuendkerze", "unit": "mm", "min": 0.6, "max": 0.7 }                                                |
 
   Scenario: A read-only account cannot download worksheets or import vehicles
     Given a GET request is sent to "/api/v1/vehicles/{bike}/export"

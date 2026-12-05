@@ -135,6 +135,14 @@ public class GlobalExceptionHandler {
                         request.getRequestURI()));
     }
 
+    @ExceptionHandler(CustomSpecificationLimitException.class)
+    public ResponseEntity<ErrorResponse> handleCustomSpecificationLimit(CustomSpecificationLimitException ex,
+                                                                        HttpServletRequest request) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(ErrorResponses.of(HttpStatus.CONFLICT, CustomSpecificationLimitException.CODE, ex.getMessage(),
+                        request.getRequestURI()));
+    }
+
     @ExceptionHandler(InvalidTokenException.class)
     public ResponseEntity<ErrorResponse> handleInvalidToken(InvalidTokenException ex, HttpServletRequest request) {
         return ResponseEntity.badRequest()

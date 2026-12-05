@@ -42,6 +42,24 @@ public class FixtureSteps {
         scenarioContext.storeId(alias, extractId(response));
     }
 
+    @Given("a custom specification {string} exists for vehicle {string} with body:")
+    public void aCustomSpecificationExistsForVehicleWithBody(String alias, String vehicleAlias, String body) {
+        String path = "/api/v1/vehicles/" + scenarioContext.resolveId(vehicleAlias) + "/custom-specifications";
+        EntityExchangeResult<byte[]> response = apiClient.post(path, scenarioContext.resolvePath(body));
+        assertCreated(response, "custom specification", alias);
+        scenarioContext.storeId(alias, extractId(response));
+    }
+
+    @Given("the vehicle {string} has {int} custom specifications")
+    public void theVehicleHasCustomSpecifications(String vehicleAlias, int count) {
+        String path = "/api/v1/vehicles/" + scenarioContext.resolveId(vehicleAlias) + "/custom-specifications";
+        for (int i = 1; i <= count; i++) {
+            EntityExchangeResult<byte[]> response = apiClient.post(path,
+                    "{ \"name\": \"Sollwert " + i + "\", \"unit\": \"mm\", \"min\": 1 }");
+            assertCreated(response, "custom specification", "#" + i);
+        }
+    }
+
     private void assertCreated(EntityExchangeResult<byte[]> response, String entityName, String alias) {
         assertThat(response.getStatus().value())
                 .as("%s fixture creation for alias \"%s\" (response: %s)",

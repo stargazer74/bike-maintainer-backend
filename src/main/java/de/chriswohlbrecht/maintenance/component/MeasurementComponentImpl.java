@@ -4,6 +4,9 @@ import de.chriswohlbrecht.maintenance.api.model.BrakeMeasurementRequest;
 import de.chriswohlbrecht.maintenance.api.model.BrakeMeasurementResponse;
 import de.chriswohlbrecht.maintenance.api.model.ChainMeasurementRequest;
 import de.chriswohlbrecht.maintenance.api.model.ChainMeasurementResponse;
+import de.chriswohlbrecht.maintenance.api.model.CustomMeasurementRequest;
+import de.chriswohlbrecht.maintenance.api.model.CustomMeasurementResponse;
+import de.chriswohlbrecht.maintenance.api.model.CustomMeasurementSource;
 import de.chriswohlbrecht.maintenance.api.model.LatestMeasurementsResponse;
 import de.chriswohlbrecht.maintenance.api.model.LatestMeasurementsResponseSources;
 import de.chriswohlbrecht.maintenance.api.model.MaintenanceMeasurementsRequest;
@@ -24,6 +27,8 @@ import de.chriswohlbrecht.maintenance.component.helper.MeasurementStatusHelper;
 import de.chriswohlbrecht.maintenance.component.helper.ShimCalculator;
 import de.chriswohlbrecht.maintenance.exception.InvalidMeasurementException;
 import de.chriswohlbrecht.maintenance.mapper.MeasurementMapper;
+import de.chriswohlbrecht.maintenance.persistence.model.CustomMeasurement;
+import de.chriswohlbrecht.maintenance.persistence.model.CustomSpecification;
 import de.chriswohlbrecht.maintenance.persistence.model.MaintenanceLog;
 import de.chriswohlbrecht.maintenance.persistence.model.MeasurementBrakes;
 import de.chriswohlbrecht.maintenance.persistence.model.MeasurementChain;
@@ -31,6 +36,8 @@ import de.chriswohlbrecht.maintenance.persistence.model.MeasurementTires;
 import de.chriswohlbrecht.maintenance.persistence.model.MeasurementValve;
 import de.chriswohlbrecht.maintenance.persistence.model.Vehicle;
 import de.chriswohlbrecht.maintenance.persistence.model.VehicleSpecification;
+import de.chriswohlbrecht.maintenance.persistence.repository.CustomMeasurementRepository;
+import de.chriswohlbrecht.maintenance.persistence.repository.CustomSpecificationRepository;
 import de.chriswohlbrecht.maintenance.persistence.repository.MeasurementBrakesRepository;
 import de.chriswohlbrecht.maintenance.persistence.repository.MeasurementChainRepository;
 import de.chriswohlbrecht.maintenance.persistence.repository.MeasurementTiresRepository;
@@ -67,6 +74,12 @@ public class MeasurementComponentImpl implements IMeasurementComponent {
             .thenComparing(MaintenanceLog::getId)
             .reversed();
 
+    /** Like the list of target values: active ones first, each group in its order. */
+    private static final Comparator<CustomSpecification> CUSTOM_ORDER = Comparator
+            .comparing(CustomSpecification::isArchived)
+            .thenComparingInt(CustomSpecification::getSortOrder)
+            .thenComparing(CustomSpecification::getId);
+
     private static final Comparator<MeasurementValve> VALVE_ORDER = Comparator
             .comparingInt(MeasurementValve::getCylinder)
             .thenComparing(MeasurementValve::getValve)
@@ -78,6 +91,8 @@ public class MeasurementComponentImpl implements IMeasurementComponent {
     private final MeasurementBrakesRepository measurementBrakesRepository;
     private final MeasurementChainRepository measurementChainRepository;
     private final MeasurementTiresRepository measurementTiresRepository;
+    private final CustomSpecificationRepository customSpecificationRepository;
+    private final CustomMeasurementRepository customMeasurementRepository;
     private final MeasurementMapper measurementMapper;
     private final IAccessComponent accessComponent;
     private final ICurrentUserComponent currentUserComponent;
@@ -133,6 +148,7 @@ public class MeasurementComponentImpl implements IMeasurementComponent {
                         measurements.setTires(tiresResponse(tires, spec));
                         sources.setTires(source(tires.getLog()));
                     });
+            latestCustom(vehicleId, measurements, sources);
             return new LatestMeasurementsResponse(measurements, sources);
         });
     }
@@ -166,6 +182,9 @@ public class MeasurementComponentImpl implements IMeasurementComponent {
         MeasurementBrakes brakes = brakesOf(request.getBrakes());
         MeasurementChain chain = chainOf(request.getChain());
         MeasurementTires tires = tiresOf(request.getTires());
+        List<CustomMeasurement> customs = request.getCustomMeasurements().isPresent()
+                ? customOf(request.getCustomMeasurements().get(), log.getVehicle().getId())
+                : null;
 
         measurementValveRepository.deleteAllByLog_Id(log.getId());
         measurementBrakesRepository.deleteAllByLog_Id(log.getId());
@@ -189,6 +208,17 @@ public class MeasurementComponentImpl implements IMeasurementComponent {
             tires.setLog(log);
             measurementTiresRepository.save(tires);
         }
+        if (customs != null) {
+            replaceCustom(log, customs);
+        }
+    }
+
+    /** Only when the request carries the list: clients that do not know own target values leave them alone. */
+    private void replaceCustom(MaintenanceLog log, List<CustomMeasurement> customs) {
+        customMeasurementRepository.deleteAllByLog_Id(log.getId());
+        customMeasurementRepository.flush();
+        customs.forEach(custom -> custom.setLog(log));
+        customMeasurementRepository.saveAll(customs);
     }
 
     @Override
@@ -198,6 +228,7 @@ public class MeasurementComponentImpl implements IMeasurementComponent {
                 measurementBrakesRepository.findByLog_Id(log.getId()).orElse(null),
                 measurementChainRepository.findByLog_Id(log.getId()).orElse(null),
                 measurementTiresRepository.findByLog_Id(log.getId()).orElse(null),
+                customMeasurementRepository.findAllByLog_Id(log.getId()),
                 spec);
     }
 
@@ -212,25 +243,32 @@ public class MeasurementComponentImpl implements IMeasurementComponent {
                 MeasurementChain::getLog);
         Map<Long, MeasurementTires> tires = byLogId(measurementTiresRepository.findAllByLog_Vehicle_Id(vehicleId),
                 MeasurementTires::getLog);
+        Map<Long, List<CustomMeasurement>> customs = customMeasurementRepository.findAllByLog_Vehicle_Id(vehicleId)
+                .stream().collect(Collectors.groupingBy(custom -> custom.getLog().getId()));
         Set<Long> logIds = new HashSet<>(valves.keySet());
         logIds.addAll(brakes.keySet());
         logIds.addAll(chains.keySet());
         logIds.addAll(tires.keySet());
+        logIds.addAll(customs.keySet());
         Map<Long, MaintenanceMeasurementsResponse> result = new HashMap<>();
         for (Long logId : logIds) {
             result.put(logId, response(valves.getOrDefault(logId, List.of()), brakes.get(logId), chains.get(logId),
-                    tires.get(logId), spec));
+                    tires.get(logId), customs.getOrDefault(logId, List.of()), spec));
         }
         return result;
     }
 
     private MaintenanceMeasurementsResponse response(List<MeasurementValve> valves, MeasurementBrakes brakes,
                                                      MeasurementChain chain, MeasurementTires tires,
-                                                     VehicleSpecification spec) {
-        if (valves.isEmpty() && brakes == null && chain == null && tires == null) {
+                                                     List<CustomMeasurement> customs, VehicleSpecification spec) {
+        if (valves.isEmpty() && brakes == null && chain == null && tires == null && customs.isEmpty()) {
             return null;
         }
         MaintenanceMeasurementsResponse response = new MaintenanceMeasurementsResponse();
+        response.setCustomMeasurements(customs.isEmpty() ? null : customs.stream()
+                .sorted(Comparator.comparing(CustomMeasurement::getSpecification, CUSTOM_ORDER))
+                .map(MeasurementComponentImpl::customResponse)
+                .toList());
         if (!valves.isEmpty()) {
             response.setValveClearance(valveResponse(valves, spec));
         }
@@ -244,6 +282,44 @@ public class MeasurementComponentImpl implements IMeasurementComponent {
             response.setTires(tiresResponse(tires, spec));
         }
         return response;
+    }
+
+    private static CustomMeasurementResponse customResponse(CustomMeasurement custom) {
+        CustomSpecification specification = custom.getSpecification();
+        return new CustomMeasurementResponse()
+                .customSpecificationId(specification.getId())
+                .name(specification.getName())
+                .unit(specification.getUnit())
+                .min(specification.getMin())
+                .max(specification.getMax())
+                .archived(specification.isArchived())
+                .value(custom.getValue())
+                .status(MeasurementStatusHelper.range(custom.getValue(), specification.getMin(),
+                        specification.getMax()));
+    }
+
+    /** The latest measurement of every active own target value, in the order of the target values. */
+    private void latestCustom(Long vehicleId, MaintenanceMeasurementsResponse measurements,
+                              LatestMeasurementsResponseSources sources) {
+        Map<Long, CustomMeasurement> latestBySpecification = new HashMap<>();
+        for (CustomMeasurement custom : customMeasurementRepository.findAllByLog_Vehicle_Id(vehicleId)) {
+            latestBySpecification.merge(custom.getSpecification().getId(), custom, (a, b) ->
+                    LATEST_FIRST.compare(a.getLog(), b.getLog()) <= 0 ? a : b);
+        }
+        List<CustomMeasurement> latest = latestBySpecification.values().stream()
+                .filter(custom -> !custom.getSpecification().isArchived())
+                .sorted(Comparator.comparing(CustomMeasurement::getSpecification, CUSTOM_ORDER))
+                .toList();
+        if (latest.isEmpty()) {
+            measurements.setCustomMeasurements(null);
+            sources.setCustomMeasurements(null);
+            return;
+        }
+        measurements.setCustomMeasurements(latest.stream().map(MeasurementComponentImpl::customResponse).toList());
+        sources.setCustomMeasurements(latest.stream()
+                .map(custom -> new CustomMeasurementSource(custom.getSpecification().getId(), custom.getLog().getId(),
+                        custom.getLog().getPerformedAt(), custom.getLog().getMileageAtPerformed()))
+                .toList());
     }
 
     private ValveClearanceMeasurementResponse valveResponse(List<MeasurementValve> valves,
@@ -306,6 +382,34 @@ public class MeasurementComponentImpl implements IMeasurementComponent {
             valves.add(measurementMapper.toEntity(valve));
         }
         return valves;
+    }
+
+    /**
+     * Each target value at most once and only of this vehicle; archived ones are accepted, so editing an older log keeps
+     * its values. An explicit {@code null} list counts as empty.
+     */
+    private List<CustomMeasurement> customOf(List<CustomMeasurementRequest> requests, Long vehicleId) {
+        if (requests == null) {
+            return List.of();
+        }
+        Set<Long> seen = new HashSet<>();
+        List<CustomMeasurement> customs = new ArrayList<>();
+        for (CustomMeasurementRequest request : requests) {
+            Long specificationId = request.getCustomSpecificationId();
+            if (!seen.add(specificationId)) {
+                throw new InvalidMeasurementException("Target value " + specificationId + " is listed twice");
+            }
+            requireScale(request.getValue(), MM_SCALE, "value");
+            CustomSpecification specification = customSpecificationRepository
+                    .findByIdAndVehicle_Id(specificationId, vehicleId)
+                    .orElseThrow(() -> new InvalidMeasurementException("Target value " + specificationId
+                            + " does not belong to the vehicle"));
+            customs.add(CustomMeasurement.builder()
+                    .specification(specification)
+                    .value(request.getValue())
+                    .build());
+        }
+        return customs;
     }
 
     private MeasurementBrakes brakesOf(BrakeMeasurementRequest request) {
