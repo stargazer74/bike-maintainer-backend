@@ -47,6 +47,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -72,6 +73,9 @@ class VehicleExportComponentImplTest {
     private IMeasurementComponent measurementComponent;
 
     @Mock
+    private ICustomSpecificationComponent customSpecificationComponent;
+
+    @Mock
     private IAccessComponent accessComponent;
 
     private VehicleExportComponentImpl component;
@@ -80,8 +84,10 @@ class VehicleExportComponentImplTest {
     void setUp() {
         MockEnvironment environment = new MockEnvironment().withProperty("info.app.version", "0.15.0");
         component = new VehicleExportComponentImpl(vehicleComponent, maintenanceTaskComponent, maintenanceLogComponent,
-                measurementComponent, Mappers.getMapper(VehicleExportMapper.class), environment, CLOCK,
-                accessComponent);
+                measurementComponent, customSpecificationComponent, Mappers.getMapper(VehicleExportMapper.class),
+                environment, CLOCK, accessComponent);
+        lenient().when(customSpecificationComponent.listCustomSpecifications(VEHICLE_ID, true))
+                .thenReturn(Optional.of(List.of()));
     }
 
     @Test

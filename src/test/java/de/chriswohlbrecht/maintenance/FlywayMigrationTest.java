@@ -37,7 +37,7 @@ class FlywayMigrationTest {
     void appliesAllMigrationsSuccessfully() {
         MigrationInfo[] appliedMigrations = flyway.info().applied();
 
-        assertThat(appliedMigrations).hasSize(19);
+        assertThat(appliedMigrations).hasSize(20);
         assertThat(appliedMigrations[0].getDescription()).isEqualTo("init schema");
         assertThat(appliedMigrations[0].getState()).isEqualTo(MigrationState.SUCCESS);
         assertThat(appliedMigrations[1].getDescription()).isEqualTo("vehicle model year required");
@@ -76,6 +76,8 @@ class FlywayMigrationTest {
         assertThat(appliedMigrations[17].getState()).isEqualTo(MigrationState.SUCCESS);
         assertThat(appliedMigrations[18].getDescription()).isEqualTo("maintenance task template key");
         assertThat(appliedMigrations[18].getState()).isEqualTo(MigrationState.SUCCESS);
+        assertThat(appliedMigrations[19].getDescription()).isEqualTo("custom specifications");
+        assertThat(appliedMigrations[19].getState()).isEqualTo(MigrationState.SUCCESS);
     }
 
     /** V17 (backend#155): the Polar subscriptions were sandbox test data and go; the customer references stay. */
@@ -234,7 +236,8 @@ class FlywayMigrationTest {
         assertThat(tableNames).contains("vehicle", "maintenance_task", "maintenance_log", "maintenance_log_task",
                 "app_user", "spring_session", "spring_session_attributes", "user_token", "mail_quota",
                 "maintenance_log_material", "vehicle_specification", "measurement_valve", "measurement_brakes",
-                "measurement_chain", "measurement_tires", "subscription");
+                "measurement_chain", "measurement_tires", "subscription", "custom_specification",
+                "custom_measurement");
     }
 
     @Test

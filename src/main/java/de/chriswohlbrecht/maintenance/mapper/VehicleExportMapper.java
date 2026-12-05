@@ -4,6 +4,9 @@ import de.chriswohlbrecht.maintenance.api.model.BrakeMeasurementRequest;
 import de.chriswohlbrecht.maintenance.api.model.BrakeMeasurementResponse;
 import de.chriswohlbrecht.maintenance.api.model.ChainMeasurementRequest;
 import de.chriswohlbrecht.maintenance.api.model.ChainMeasurementResponse;
+import de.chriswohlbrecht.maintenance.api.model.CustomSpecificationRequest;
+import de.chriswohlbrecht.maintenance.api.model.CustomSpecificationResponse;
+import de.chriswohlbrecht.maintenance.api.model.ExportedCustomSpecification;
 import de.chriswohlbrecht.maintenance.api.model.ExportedMaintenanceLog;
 import de.chriswohlbrecht.maintenance.api.model.ExportedMaintenanceMaterial;
 import de.chriswohlbrecht.maintenance.api.model.ExportedMaintenanceTask;
@@ -37,6 +40,7 @@ public interface VehicleExportMapper {
     // Export: response -> file
 
     @Mapping(target = "specifications", ignore = true)
+    @Mapping(target = "customSpecifications", ignore = true)
     @Mapping(target = "maintenanceTasks", ignore = true)
     @Mapping(target = "maintenanceLogs", ignore = true)
     ExportedVehicle toExportedVehicle(VehicleResponse vehicle);
@@ -47,11 +51,14 @@ public interface VehicleExportMapper {
     @Mapping(target = "performedTaskRefs", ignore = true)
     @Mapping(target = "createdTaskRefs", ignore = true)
     @Mapping(target = "materials", ignore = true)
+    @Mapping(target = "customMeasurements", ignore = true)
     ExportedMaintenanceLog toExportedLog(MaintenanceLogResponse log);
 
     @Mapping(target = "taskRef", ignore = true)
     ExportedMaintenanceMaterial toExportedMaterial(MaintenanceMaterialResponse material);
 
+    /** Own target values are referred to by {@code ref} in the file, so the caller sets them on the log. */
+    @Mapping(target = "customMeasurements", ignore = true)
     MaintenanceMeasurementsRequest toMeasurementsRequest(MaintenanceMeasurementsResponse measurements);
 
     ValveClearanceMeasurementRequest toValveClearanceRequest(ValveClearanceMeasurementResponse valveClearance);
@@ -69,6 +76,13 @@ public interface VehicleExportMapper {
     VehicleRequest toVehicleRequest(ExportedVehicle vehicle);
 
     MaintenanceTaskRequest toTaskRequest(ExportedMaintenanceTask task);
+
+    @Mapping(target = "taskId", ignore = true)
+    CustomSpecificationRequest toCustomSpecificationRequest(ExportedCustomSpecification specification);
+
+    @Mapping(target = "ref", ignore = true)
+    @Mapping(target = "taskRef", ignore = true)
+    ExportedCustomSpecification toExportedCustomSpecification(CustomSpecificationResponse specification);
 
     @Mapping(target = "performedTaskIds", ignore = true)
     @Mapping(target = "newTasks", ignore = true)
