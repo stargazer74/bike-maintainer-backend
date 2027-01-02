@@ -47,7 +47,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -132,7 +131,7 @@ class WorksheetComponentImplTest {
                 .thenReturn(List.of(MaintenanceTask.builder().id(5L).name("Zuendung").build()));
         ArgumentCaptor<WorksheetPrefill> prefill = ArgumentCaptor.forClass(WorksheetPrefill.class);
         when(worksheetPdfHelper.generate(ArgumentMatchers.eq(vehicle), ArgumentMatchers.eq(WorksheetTemplate.CUSTOM),
-                ArgumentMatchers.isNull(), prefill.capture(), any(), any(), anyBoolean())).thenReturn(new byte[]{4});
+                ArgumentMatchers.isNull(), prefill.capture(), any(), any())).thenReturn(new byte[]{4});
 
         assertThat(worksheetComponent.generateWorksheet(vehicle.getId(), WorksheetTemplate.CUSTOM, null, null))
                 .isPresent();
@@ -167,7 +166,7 @@ class WorksheetComponentImplTest {
                 .thenReturn("worksheet.pdf");
         when(worksheetPdfHelper.generate(ArgumentMatchers.eq(vehicle),
                 ArgumentMatchers.eq(WorksheetTemplate.VALVE_CLEARANCE), ArgumentMatchers.eq(new ValveLayout(2, 4)),
-                any(), ArgumentMatchers.eq(TODAY), ArgumentMatchers.eq(Locale.UK), ArgumentMatchers.eq(false)))
+                any(), ArgumentMatchers.eq(TODAY), ArgumentMatchers.eq(Locale.UK)))
                 .thenReturn(new byte[]{1, 2});
 
         Optional<Worksheet> result = worksheetComponent.generateWorksheet(vehicle.getId(),
@@ -184,7 +183,7 @@ class WorksheetComponentImplTest {
     void generateWorksheet_otherTemplate_rendersWithoutLayout() {
         Vehicle vehicle = ownVehicle(VehicleType.CAR);
         when(worksheetPdfHelper.generate(ArgumentMatchers.eq(vehicle), ArgumentMatchers.eq(WorksheetTemplate.TIRES),
-                ArgumentMatchers.isNull(), any(), ArgumentMatchers.eq(TODAY), any(), anyBoolean())).thenReturn(new byte[]{3});
+                ArgumentMatchers.isNull(), any(), ArgumentMatchers.eq(TODAY), any())).thenReturn(new byte[]{3});
 
         assertThat(worksheetComponent.generateWorksheet(vehicle.getId(), WorksheetTemplate.TIRES, null, null))
                 .isPresent();
@@ -193,7 +192,7 @@ class WorksheetComponentImplTest {
     @Test
     void generateWorksheet_failingRendering_isCountedAsFailure() {
         Vehicle vehicle = ownVehicle(VehicleType.CAR);
-        when(worksheetPdfHelper.generate(any(), any(), any(), any(), any(), any(), anyBoolean()))
+        when(worksheetPdfHelper.generate(any(), any(), any(), any(), any(), any()))
                 .thenThrow(new IllegalStateException("boom"));
 
         assertThatThrownBy(() -> worksheetComponent.generateWorksheet(vehicle.getId(), WorksheetTemplate.BRAKES,
@@ -251,7 +250,7 @@ class WorksheetComponentImplTest {
                 valve(newer, 1, ValveKind.EXHAUST, "2.000", "1.975"),
                 valve(newer, 2, ValveKind.INTAKE, null, null)));
         ArgumentCaptor<WorksheetPrefill> prefill = ArgumentCaptor.forClass(WorksheetPrefill.class);
-        when(worksheetPdfHelper.generate(any(), any(), any(), prefill.capture(), any(), any(), anyBoolean()))
+        when(worksheetPdfHelper.generate(any(), any(), any(), prefill.capture(), any(), any()))
                 .thenReturn(new byte[]{1});
 
         worksheetComponent.generateWorksheet(vehicle.getId(), WorksheetTemplate.VALVE_CLEARANCE, 2, 2);
@@ -265,7 +264,7 @@ class WorksheetComponentImplTest {
     @Test
     void generateWorksheet_otherTemplate_needsNoShims() {
         Vehicle vehicle = ownVehicle(VehicleType.MOTORCYCLE);
-        when(worksheetPdfHelper.generate(any(), any(), any(), any(), any(), any(), anyBoolean()))
+        when(worksheetPdfHelper.generate(any(), any(), any(), any(), any(), any()))
                 .thenReturn(new byte[]{1});
 
         worksheetComponent.generateWorksheet(vehicle.getId(), WorksheetTemplate.BRAKES, null, null);
@@ -273,29 +272,16 @@ class WorksheetComponentImplTest {
         verifyNoInteractions(measurementValveRepository);
     }
 
-    /** During the trial the sheet is rendered as a demo (QR code without the vehicle ID). */
+    /** The trial gets the same sheet as a subscription, so the app can scan it (backend#213). */
     @Test
-    void generateWorksheet_duringTheTrial_rendersADemoSheet() {
+    void generateWorksheet_duringTheTrial_rendersTheSheet() {
         Vehicle vehicle = ownVehicle(VehicleType.CAR);
         when(accessComponent.requireWriteAccess())
                 .thenReturn(new Access(AccessStatus.TRIAL, TODAY.plusDays(3), false));
-        when(worksheetPdfHelper.generate(any(), any(), any(), any(), any(), any(), ArgumentMatchers.eq(true)))
-                .thenReturn(new byte[]{9});
+        when(worksheetPdfHelper.generate(any(), any(), any(), any(), any(), any())).thenReturn(new byte[]{9});
 
         assertThat(worksheetComponent.generateWorksheet(vehicle.getId(), WorksheetTemplate.TIRES, null, null))
                 .hasValueSatisfying(worksheet -> assertThat(worksheet.content()).containsExactly(9));
-    }
-
-    @Test
-    void generateWorksheet_withASubscription_rendersTheRealSheet() {
-        Vehicle vehicle = ownVehicle(VehicleType.CAR);
-        when(accessComponent.requireWriteAccess())
-                .thenReturn(new Access(AccessStatus.ACTIVE, TODAY.plusDays(300), true));
-        when(worksheetPdfHelper.generate(any(), any(), any(), any(), any(), any(), ArgumentMatchers.eq(false)))
-                .thenReturn(new byte[]{8});
-
-        assertThat(worksheetComponent.generateWorksheet(vehicle.getId(), WorksheetTemplate.TIRES, null, null))
-                .hasValueSatisfying(worksheet -> assertThat(worksheet.content()).containsExactly(8));
     }
 
     private static MeasurementValve valve(MaintenanceLog log, int cylinder, ValveKind kind, String shimOld,

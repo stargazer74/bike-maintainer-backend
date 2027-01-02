@@ -134,15 +134,6 @@ class WorksheetScanLayoutTest {
                 .isEqualTo("BMWS;v=1;t=TIRES;id=7;p=1/1");
     }
 
-    /** Demo sheets of the trial (backend#138): own prefix, no vehicle ID, everything else as usual. */
-    @Test
-    void demoQrContent_hasNoVehicleId() {
-        assertThat(WorksheetScanLayout.of(WorksheetTemplate.VALVE_CLEARANCE, new ValveLayout(8, 4)).demoQrContent(2))
-                .isEqualTo("BMWD;v=1;t=VALVE_CLEARANCE;c=8;vpc=4;p=2/3");
-        assertThat(WorksheetScanLayout.of(WorksheetTemplate.TIRES, null).demoQrContent(1))
-                .isEqualTo("BMWD;v=1;t=TIRES;p=1/1");
-    }
-
     /**
      * Positions must not change silently: the app reads photos with the same numbers. If this fails after an
      * intended change, raise {@link WorksheetScanLayout#VERSION}, regenerate the file with
@@ -269,7 +260,6 @@ class WorksheetScanLayoutTest {
                 CustomRow.of(15, null, new BigDecimal("-25"))));
 
         assertThat(sheet.qrContent(7L, 1)).isEqualTo("BMWS;v=1;t=CUSTOM;id=7;p=1/1;s=12:1.2,15:-3.0");
-        assertThat(sheet.demoQrContent(1)).isEqualTo("BMWD;v=1;t=CUSTOM;p=1/1;s=12:1.2,15:-3.0");
     }
 
     /**
