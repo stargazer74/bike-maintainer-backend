@@ -25,12 +25,10 @@ Examples: `BMWS;v=1;t=TIRES;id=7;p=1/1`, `BMWS;v=1;t=VALVE_CLEARANCE;id=42;c=8;v
 Only the vehicle id and target value ids – no names, plates or other personal data. `c`/`vpc` only for
 `VALVE_CLEARANCE`, `s` only for `CUSTOM`.
 
-**Demo sheets (trial, backend#138):** while the account is in its trial (`accessStatus` `TRIAL`), every page carries
-`BMWD;v=<layout version>;t=<template>[;c=…;vpc=…];p=<page>/<pages>` instead – same layout, but **no vehicle id**,
-and the word "DEMO" below the code (baseline 22 pt below the code, outside its quiet zone). The app recognises the
-prefix `BMWD` and explains that sheets printed during the trial cannot be scanned and have to be printed again after
-the upgrade; it also refuses to scan while the account is in its trial or read-only, since the format is public.
-Example: `BMWD;v=1;t=TIRES;p=1/1`. Households and paid accounts always get `BMWS`.
+**Demo sheets (no longer printed):** until backend#213, sheets printed during the trial carried the prefix `BMWD`, **no
+vehicle id** and the word "DEMO" below the code, e.g. `BMWD;v=1;t=TIRES;p=1/1`. The trial now gets `BMWS` like every
+other account. Sheets printed earlier still carry `BMWD`: the app recognises the prefix and cannot assign their values;
+they have to be printed again.
 
 ## Fields
 
